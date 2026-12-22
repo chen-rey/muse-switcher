@@ -237,15 +237,15 @@ pub const RUNTIME_INIT_JS: &str = r####"  (() => {
         if (typeof raw === 'string' && raw.trim()) {
           const low = raw.trim().toLowerCase();
           if (low === 'deleted' || low === 'cancelled' || low === 'canceled' || low === 'archived') return '__drop__';
-          if (low === 'active' || low === 'enabled' || low === 'scheduled' || low === 'running' || low === 'pending' || low === 'upcoming') return '已启用';
-          if (low === 'paused' || low === 'disabled' || low === 'inactive') return '已暂停';
-          if (low === 'completed' || low === 'done' || low === 'finished') return '已完成';
+          if (low === 'active' || low === 'enabled' || low === 'scheduled' || low === 'running' || low === 'pending' || low === 'upcoming') return 'Aktif';
+          if (low === 'paused' || low === 'disabled' || low === 'inactive') return 'Dijeda';
+          if (low === 'completed' || low === 'done' || low === 'finished') return 'Selesai';
           return raw.trim().slice(0, 24);
         }
         if (node.is_deleted === true || node.deleted === true) return '__drop__';
-        if (node.paused === true || node.is_paused === true || node.isPaused === true) return '已暂停';
-        if (node.enabled === false || node.is_enabled === false || node.isEnabled === false || node.active === false || node.is_active === false || node.isActive === false) return '已暂停';
-        return '已启用';
+        if (node.paused === true || node.is_paused === true || node.isPaused === true) return 'Dijeda';
+        if (node.enabled === false || node.is_enabled === false || node.isEnabled === false || node.active === false || node.is_active === false || node.isActive === false) return 'Dijeda';
+        return 'Aktif';
       };
 
       const extractScheduledTasksFromNode = (root, out, seen, sourceLabel) => {
@@ -328,7 +328,7 @@ pub const RUNTIME_INIT_JS: &str = r####"  (() => {
                 fmtSchedSpec(node.rrule) ||
                 fmtSchedSpec(node.cron_expression ?? node.cronExpression ?? node.cron) ||
                 fmtSchedSpec(node.cadence ?? node.frequency ?? node.interval);
-              if (!schedule && nextRun) schedule = '下次 ' + nextRun;
+              if (!schedule && nextRun) schedule = 'Berikutnya ' + nextRun;
               if (title && (schedule || isExplicitType || inTaskContainer)) {
                 const status = normalizeSchedStatus(node);
                 if (status !== '__drop__') {
@@ -337,7 +337,7 @@ pub const RUNTIME_INIT_JS: &str = r####"  (() => {
                     seen.add(key);
                     out.push({
                       title,
-                      schedule: schedule || '定时执行',
+                      schedule: schedule || 'Terjadwal',
                       status,
                       nextRun: nextRun || '',
                       source: sourceLabel || 'live',
@@ -376,8 +376,8 @@ pub const RUNTIME_INIT_JS: &str = r####"  (() => {
           if (!item || !item.title) continue;
           byKey.set(String(item.title).toLowerCase(), {
             title: String(item.title).slice(0, 90),
-            schedule: String(item.schedule || '定时执行').slice(0, 64),
-            status: String(item.status || '已启用').slice(0, 24),
+            schedule: String(item.schedule || 'Terjadwal').slice(0, 64),
+            status: String(item.status || 'Aktif').slice(0, 24),
             nextRun: String(item.nextRun || '').slice(0, 40),
             source: sourceLabel || item.source || 'live',
           });
@@ -432,20 +432,20 @@ pub const RUNTIME_INIT_JS: &str = r####"  (() => {
         if (!('state' in u) && !('percentUsed' in u) && !('percent_used' in u) && !('quotaStatus' in u) && !('quota_status' in u)) return null;
         const subType = s.subscriptionType || s.subscription_type || '';
         const tierName = (s.tier && typeof s.tier.name === 'string' && s.tier.name.trim()) || '';
-        const planLabel = (typeof s.usageRowLabel === 'string' && s.usageRowLabel.trim()) || (typeof s.usage_row_label === 'string' && s.usage_row_label.trim()) || tierName || (subType === 'PAID' ? '订阅版' : subType === 'FREE' ? '免费版' : '基础额度');
+        const planLabel = (typeof s.usageRowLabel === 'string' && s.usageRowLabel.trim()) || (typeof s.usage_row_label === 'string' && s.usage_row_label.trim()) || tierName || (subType === 'PAID' ? 'Langganan' : subType === 'FREE' ? 'Gratis' : 'Kuota dasar');
         const rawPct = typeof u.percentUsed === 'number' ? u.percentUsed : u.percent_used;
         const qStatus = u.quotaStatus || u.quota_status || '';
         let planUsedPercent = null;
         if (u.state !== 'UNLIMITED' && typeof rawPct === 'number' && Number.isFinite(rawPct)) planUsedPercent = Math.max(0, Math.min(100, Math.round(rawPct)));
         else if (qStatus === 'DEPLETED') planUsedPercent = 100;
         const rawVal = (typeof s.usageRowValueLabel === 'string' && s.usageRowValueLabel.trim()) || (typeof s.usage_row_value_label === 'string' && s.usage_row_value_label.trim()) || '';
-        const planValue = rawVal || (u.state === 'UNLIMITED' ? '无限额度' : planUsedPercent !== null ? ('已使用 ' + planUsedPercent + '%') : qStatus === 'DEPLETED' ? '已用尽' : qStatus === 'LOW' ? '额度偏低' : '额度充足');
+        const planValue = rawVal || (u.state === 'UNLIMITED' ? 'Kuota tanpa batas' : planUsedPercent !== null ? ('Terpakai ' + planUsedPercent + '%') : qStatus === 'DEPLETED' ? 'Kuota habis' : qStatus === 'LOW' ? 'Kuota rendah' : 'Kuota cukup');
         let planSubtext = (typeof s.statusSubtitle === 'string' && s.statusSubtitle.trim()) || (typeof s.usageRowFooter === 'string' && s.usageRowFooter.trim()) || null;
         if (!planSubtext) {
           const rawReset = u.resetsAt ?? u.resets_at;
           if (typeof rawReset === 'number' && rawReset > 1000000000) {
             const d = new Date(rawReset > 100000000000 ? rawReset : rawReset * 1000);
-            if (!Number.isNaN(d.getTime())) planSubtext = '将在 ' + (d.getMonth() + 1) + '月' + d.getDate() + '日重置';
+            if (!Number.isNaN(d.getTime())) planSubtext = 'Reset pada ' + d.getDate() + '/' + (d.getMonth() + 1);
           }
         }
         const topupVal = (typeof s.topupRowValueLabel === 'string' && s.topupRowValueLabel.trim()) || '';
@@ -453,14 +453,14 @@ pub const RUNTIME_INIT_JS: &str = r####"  (() => {
         const topupTot = typeof s.topupTotal === 'number' ? s.topupTotal : s.topup_total;
         let extraLabel = null, extraValue = null, extraSubtext = null, extraUsedPercent = null;
         if (topupVal || (typeof topupTot === 'number' && topupTot > 0)) {
-          extraLabel = (typeof s.topupRowLabel === 'string' && s.topupRowLabel.trim()) || '额外的使用额度';
+          extraLabel = (typeof s.topupRowLabel === 'string' && s.topupRowLabel.trim()) || 'Kuota pemakaian tambahan';
           if (typeof topupTot === 'number' && topupTot > 0 && typeof topupBal === 'number') extraUsedPercent = Math.max(0, Math.min(100, Math.round(((topupTot - topupBal) / topupTot) * 100)));
           else if (topupVal) {
             const mp = topupVal.match(/(\d{1,3})\s*%/);
             if (mp) extraUsedPercent = Math.max(0, Math.min(100, parseInt(mp[1], 10)));
           }
-          extraValue = topupVal || (extraUsedPercent !== null ? ('已使用 ' + extraUsedPercent + '%') : null);
-          extraSubtext = '从不过期';
+          extraValue = topupVal || (extraUsedPercent !== null ? ('Terpakai ' + extraUsedPercent + '%') : null);
+          extraSubtext = 'Tidak pernah kedaluwarsa';
         }
         return { planLabel, planValue, planSubtext, planUsedPercent, extraLabel, extraValue, extraSubtext, extraUsedPercent };
       };
@@ -524,13 +524,13 @@ pub const RUNTIME_INIT_JS: &str = r####"  (() => {
           const total = node.total_credits ?? node.monthly_limit ?? node.quota_limit;
           if (typeof total === 'number' && total > 0) {
             const pct = Math.max(0, Math.min(100, Math.round((remCredits / total) * 100)));
-            setQuota('剩余 ' + remCredits + '/' + total, pct);
+            setQuota('Sisa ' + remCredits + '/' + total, pct);
           } else {
-            setQuota('剩余额度 ' + remCredits, null);
+            setQuota('Sisa kuota ' + remCredits, null);
           }
         }
         if (node.code === 'out_of_credits' || node.error === 'rate_limit_exceeded') {
-          setQuota('额度已用尽', 0);
+          setQuota('Kuota habis', 0);
         }
         const keys = Object.keys(node);
         for (let i = 0; i < keys.length && i < 40; i++) {
@@ -1134,7 +1134,7 @@ pub const RUNTIME_INIT_JS: &str = r####"  (() => {
             btn = document.createElement('button');
             btn.id = '__muse_quote_pop__';
             btn.type = 'button';
-            btn.textContent = '↩ 引用回复';
+            btn.textContent = '↩ Kutip & balas';
             Object.assign(btn.style, {
               position: 'fixed', zIndex: '2147483645', display: 'none', alignItems: 'center', gap: '4px',
               padding: '6px 12px', borderRadius: '999px', border: '1px solid rgba(255,255,255,0.16)',
@@ -1255,7 +1255,7 @@ pub const RUNTIME_INIT_JS: &str = r####"  (() => {
             chip.style.color = isDark ? '#e5e7eb' : '#1f2937';
             const titleEl = chip.querySelector('.__mq_title');
             const snipEl = chip.querySelector('.__mq_snip');
-            if (titleEl) titleEl.textContent = lang.startsWith('en') ? '↩ Replying to' : '↩ 引用回复';
+            if (titleEl) titleEl.textContent = lang.startsWith('en') ? '↩ Replying to' : '↩ Membalas kutipan';
             if (snipEl) snipEl.textContent = text;
             positionQuoteChip(chip);
             if (!__quoteRepositionTimer) {
@@ -1391,7 +1391,7 @@ pub const RUNTIME_INIT_JS: &str = r####"  (() => {
               __qText = text;
               const btn = ensureQuotePop();
               const lang = (document.documentElement.lang || navigator.language || '').toLowerCase();
-              btn.textContent = lang.startsWith('en') ? '↩ Quote' : '↩ 引用回复';
+              btn.textContent = lang.startsWith('en') ? '↩ Quote' : '↩ Kutip & balas';
               const cx = Math.max(64, Math.min(window.innerWidth - 64, rect.left + rect.width / 2));
               const top = Math.max(8, rect.top > 48 ? (rect.top - 38) : Math.min(window.innerHeight - 44, rect.bottom + 8));
               btn.style.left = Math.round(cx) + 'px';
@@ -1598,7 +1598,7 @@ pub const IDENTITY_PROBE_JS: &str = r####"  (() => {
           return mk({ loggedOut: true });
         }
       }
-      if (/^\/blocked\b/.test(path)) return mk({ pageError: '账号需安全验证或受限，请在右侧页面处理' });
+      if (/^\/blocked\b/.test(path)) return mk({ pageError: 'Akun perlu verifikasi keamanan atau dibatasi; tangani di halaman sebelah kanan' });
 
       const isDegradedSettings = isSettingsPath && (() => {
         const bodyText = getBodyText();
@@ -1615,7 +1615,7 @@ pub const IDENTITY_PROBE_JS: &str = r####"  (() => {
       if (isDegradedSettings) {
         if (!window.__museAuthCheck || window.__museAuthCheck.inflight || !window.__museAuthCheck.checkedAt) return mk({});
         if (window.__museAuthCheck.status === 'invalid' && (window.__museAuthCheck.failCount || 0) >= 2) return mk({ loggedOut: true, staleSession: true });
-        return mk({ pageError: '登录态异常，请退出或清理重登' });
+        return mk({ pageError: 'Status login tidak normal; keluar atau bersihkan sesi lalu login lagi' });
       }
       if (!hasComposer && !hasAppChrome && window.__museAuthCheck && window.__museAuthCheck.status === 'invalid' && (window.__museAuthCheck.failCount || 0) >= 2) return mk({ loggedOut: true, staleSession: true });
       if (!hasComposer && !hasAppChrome && !/^\/(settings|profile|account)\b/.test(path) && (!window.__museAuthCheck || window.__museAuthCheck.status !== 'ok')) return mk({});
@@ -3463,9 +3463,9 @@ pub fn build_group_poll_js(
           const nt = normWs(s);
           if (nt.length >= 12 && promptNormWs.includes(nt)) return true;
           if (job.promptHead && s.includes(job.promptHead) && s.length <= promptNorm.length + 120) return true;
-          if (promptNorm.startsWith('[阶段要求]') && s.startsWith('[阶段要求]') && s.length <= promptNorm.length + 120) return true;
+          if ((promptNorm.startsWith('[阶段要求]') && s.startsWith('[阶段要求]')) || (promptNorm.startsWith('[Instruksi tahap]') && s.startsWith('[Instruksi tahap]'))) { if (s.length <= promptNorm.length + 120) return true; }
           if (job.promptNeedle && s === job.promptNeedle && s.length <= promptNorm.length + 12) return true;
-          if ((s.includes('不要复述上方方括号标题') || s.includes('不要重复上方协议标签') || s.includes('不要重复以上协议标签')) && (s.includes('[当前问题]') || s.includes('[用户问题]') || s.includes('[当前群聊发言]'))) return true;
+          if ((s.includes('不要复述上方方括号标题') || s.includes('不要重复上方协议标签') || s.includes('不要重复以上协议标签') || s.includes('jangan ulangi judul dalam kurung siku')) && (s.includes('[当前问题]') || s.includes('[用户问题]') || s.includes('[当前群聊发言]') || s.includes('[Pertanyaan saat ini]'))) return true;
           return false;
         };
 

@@ -57,9 +57,9 @@ pub fn run() {
   tauri::Builder::default()
     .manage(Arc::clone(&mgr))
     .setup(move |app| {
-      let show_item = MenuItemBuilder::with_id("tray_toggle", "显示 / 隐藏 Muse Switcher").build(app)?;
-      let upd_item = MenuItemBuilder::with_id("tray_update", "检查更新…").build(app)?;
-      let quit_item = MenuItemBuilder::with_id("tray_quit", "退出 Muse Switcher").build(app)?;
+      let show_item = MenuItemBuilder::with_id("tray_toggle", "Tampilkan / Sembunyikan Muse Switcher").build(app)?;
+      let upd_item = MenuItemBuilder::with_id("tray_update", "Cek pembaruan…").build(app)?;
+      let quit_item = MenuItemBuilder::with_id("tray_quit", "Keluar Muse Switcher").build(app)?;
       let tray_menu = MenuBuilder::new(app)
         .item(&show_item)
         .item(&upd_item)

@@ -1318,31 +1318,31 @@ async function deliverLocalBridgeReply(
   showToast(successToast, isErrorToast);
 }
 
-const QUICK_GROUP_ROLES: Array<{ id: string; labelZh: string; labelEn: string; prompt: string }> = [
-  { id: "none", labelZh: "不设角色（纯算力）", labelEn: "No Role (Pure Compute)", prompt: "" },
+const QUICK_GROUP_ROLES: Array<{ id: string; labelZh: string; labelEn: string; labelId: string; prompt: string }> = [
+  { id: "none", labelZh: "不设角色（纯算力）", labelEn: "No Role (Pure Compute)", labelId: "Tanpa Peran", prompt: "" },
   {
     id: "researcher",
     labelZh: "调研员",
-    labelEn: "Researcher",
-    prompt: "负责信息检索、资料整理与事实核查，给出结构化要点",
+    labelEn: "Researcher", labelId: "Periset",
+    prompt: "Bertanggung jawab atas pencarian info, penyusunan bahan, dan cek fakta; beri poin terstruktur",
   },
   {
     id: "writer",
     labelZh: "策划/文案",
-    labelEn: "Writer",
-    prompt: "负责方案策划、结构拆解与自然流畅的成稿输出",
+    labelEn: "Writer", labelId: "Perencana/Penulis",
+    prompt: "Bertanggung jawab atas perencanaan, pembagian struktur, dan hasil akhir yang natural dan lancar",
   },
   {
     id: "engineer",
     labelZh: "代码实现",
-    labelEn: "Engineer",
-    prompt: "负责技术方案设计、边界校验与可直接运行的代码实现",
+    labelEn: "Engineer", labelId: "Implementasi Kode",
+    prompt: "Bertanggung jawab atas desain teknis, cek kasus tepi, dan implementasi kode yang langsung bisa jalan",
   },
   {
     id: "reviewer",
     labelZh: "挑刺审核",
-    labelEn: "Reviewer",
-    prompt: "负责从反方与边界角度挑刺，找出漏洞、风险与可优化点",
+    labelEn: "Reviewer", labelId: "Review Kritis",
+    prompt: "Bertanggung jawab mengkritisi dari sisi lawan dan kasus tepi; temukan celah, risiko, dan titik optimasi",
   },
 ];
 
@@ -1354,6 +1354,9 @@ const GROUP_STARTER_TASKS: Array<{
   descEn: string;
   promptZh: string;
   promptEn: string;
+  titleId: string;
+  descId: string;
+  promptId: string;
 }> = [
   {
     id: "compare-research",
@@ -1363,6 +1366,8 @@ const GROUP_STARTER_TASKS: Array<{
     descEn: "Split research dimensions in parallel and synthesize a clear comparison",
     promptZh: "帮我调研对比主流方案的优缺点、适用场景和避坑点，最后汇总成一份可直接落地的推荐清单：",
     promptEn: "Compare the leading options on pros, cons, fit, and pitfalls, then synthesize an actionable recommendation list for: ",
+    titleId: "Riset Perbandingan Multi-Sudut", descId: "Bagi dimensi riset paralel, lalu rangkum kelebihan-kekurangan dan daftar jebakan",
+    promptId: "Bantu riset dan bandingkan kelebihan-kekurangan, skenario cocok, dan jebakan opsi utama, lalu rangkum jadi daftar rekomendasi siap pakai untuk: ",
   },
   {
     id: "split-draft",
@@ -1372,6 +1377,8 @@ const GROUP_STARTER_TASKS: Array<{
     descEn: "Commander splits the goal, members draft parts in parallel, then merges",
     promptZh: "请把下面这个目标拆成可执行子任务，各自认领一块并行产出，最后由总指挥汇总成一版完整方案：",
     promptEn: "Break this goal into clear subtasks, draft each part in parallel, and synthesize one cohesive deliverable: ",
+    titleId: "Bagi Kebutuhan & Draft Paralel", descId: "Commander bagi tugas, tiap akun ambil satu bagian paralel, lalu gabung jadi final",
+    promptId: "Bagi tujuan ini jadi subtugas yang bisa dikerjakan, tiap anggota ambil satu bagian dan hasilkan paralel, lalu commander rangkum jadi satu versi lengkap: ",
   },
   {
     id: "cross-review",
@@ -1381,6 +1388,8 @@ const GROUP_STARTER_TASKS: Array<{
     descEn: "Each member audits for gaps and edge cases, then merges the best revision",
     promptZh: "请从不同视角审阅下面这段内容，分别指出逻辑漏洞、边界问题和改进写法，最后合并成最优版本：",
     promptEn: "Review the content below from different angles—flag logic gaps, edge cases, and better phrasing—then merge into the best version:\n",
+    titleId: "Review Silang Kode / Tulisan", descId: "Akun berbeda cari celah, lengkapi kasus tepi, beri tulisan lebih baik, lalu gabung versi terbaik",
+    promptId: "Review isi berikut dari sudut berbeda — tunjukkan celah logika, masalah kasus tepi, dan tulisan yang lebih baik — lalu gabung jadi versi terbaik:\n",
   },
 ];
 
@@ -2543,12 +2552,12 @@ function renderSidebar(): string {
     : localToast
       ? `<div class="notice-bar ${localToast.isError ? "error" : ""}">
           <span class="notice-bar-text">${esc(localToast.text)}</span>
-          <button class="notice-bar-close" id="btn-dismiss-notice" title="关闭提示">${ICO.close}</button>
+          <button class="notice-bar-close" id="btn-dismiss-notice" title="${bi("关闭提示", "Dismiss")}">${ICO.close}</button>
         </div>`
       : showSnapshotNotice
         ? `<div class="notice-bar">
             <span class="notice-bar-text">${esc(snapshot.notice!)}</span>
-            <button class="notice-bar-close" id="btn-dismiss-notice" title="关闭提示">${ICO.close}</button>
+            <button class="notice-bar-close" id="btn-dismiss-notice" title="${bi("关闭提示", "Dismiss")}">${ICO.close}</button>
           </div>`
         : "";
 
@@ -3096,9 +3105,9 @@ function renderGroupStage(): string {
             <div class="grp-starter-grid">
               ${GROUP_STARTER_TASKS.map(
                 (st) => `
-                  <button class="grp-starter-card" data-starter-prompt="${esc(isEn ? st.promptEn : st.promptZh)}">
-                    <div class="grp-starter-title">${esc(isEn ? st.titleEn : st.titleZh)}</div>
-                    <div class="grp-starter-desc">${esc(isEn ? st.descEn : st.descZh)}</div>
+                  <button class="grp-starter-card" data-starter-prompt="${esc(resolveLang(languagePref) === "id-ID" ? st.promptId : isEn ? st.promptEn : st.promptZh)}">
+                    <div class="grp-starter-title">${esc(resolveLang(languagePref) === "id-ID" ? st.titleId : isEn ? st.titleEn : st.titleZh)}</div>
+                    <div class="grp-starter-desc">${esc(resolveLang(languagePref) === "id-ID" ? st.descId : isEn ? st.descEn : st.descZh)}</div>
                   </button>
                 `
               ).join("")}
@@ -6007,7 +6016,7 @@ function renderModal(): string {
                     <optgroup label="${bi("常用本地代理 / VPN 端口", "Common Local VPN / Proxy Ports")}">
                       ${LOCAL_PROXY_PRESETS.map(
                         (p) =>
-                          `<option value="${esc(p.url)}" ${selectedVal === p.url ? "selected" : ""}>${esc(isEn ? p.labelEn : p.labelZh)}</option>`
+                          `<option value="${esc(p.url)}" ${selectedVal === p.url ? "selected" : ""}>${esc(resolveLang(languagePref) === "id-ID" ? p.labelId : isEn ? p.labelEn : p.labelZh)}</option>`
                       ).join("")}
                     </optgroup>
                     <option value="__custom__" ${selectedVal === "__custom__" ? "selected" : ""}>${bi("自定义代理地址…", "Custom Proxy URL…")}</option>
@@ -6031,7 +6040,7 @@ function renderModal(): string {
                   <select id="m-acc-tz-select" class="input" style="margin-bottom:${selectedTz === "__custom__" ? "6px" : "0"}">
                     ${COMMON_TIMEZONE_PRESETS.map(
                       (z) =>
-                        `<option value="${esc(z.value)}" ${selectedTz === z.value ? "selected" : ""}>${esc(isEn ? z.labelEn : z.labelZh)}</option>`
+                        `<option value="${esc(z.value)}" ${selectedTz === z.value ? "selected" : ""}>${esc(resolveLang(languagePref) === "id-ID" ? z.labelId : isEn ? z.labelEn : z.labelZh)}</option>`
                     ).join("")}
                     <option value="__custom__" ${selectedTz === "__custom__" ? "selected" : ""}>${bi("自定义 IANA 时区…", "Custom IANA Time Zone…")}</option>
                   </select>
@@ -6279,7 +6288,7 @@ function renderModal(): string {
                                   ? `<div class="member-quick-roles">
                                        ${QUICK_GROUP_ROLES.map((qr) => {
                                          const active = qr.prompt === "" ? curRole.trim() === "" : curRole.trim() === qr.prompt;
-                                         return `<button type="button" class="chip xs ${active ? "active" : ""}" data-quick-role="${esc(mid)}" data-role-val="${esc(qr.prompt)}">${esc(isEn ? qr.labelEn : qr.labelZh)}</button>`;
+                                         return `<button type="button" class="chip xs ${active ? "active" : ""}" data-quick-role="${esc(mid)}" data-role-val="${esc(qr.prompt)}">${esc(resolveLang(languagePref) === "id-ID" ? qr.labelId : isEn ? qr.labelEn : qr.labelZh)}</button>`;
                                        }).join("")}
                                      </div>`
                                   : ""
@@ -7201,6 +7210,7 @@ function renderModal(): string {
   if (modal.kind === "whats_new") {
     const rel = getWhatsNewForVersion(modal.version) || getLatestWhatsNew();
     const isEn = resolveLang(languagePref) !== "zh-CN";
+    const isId = resolveLang(languagePref) === "id-ID";
     const total = Math.max(1, rel.items.length);
     const idx = Math.max(0, Math.min(total - 1, modal.stepIndex ?? 0));
     const item = rel.items[idx];
@@ -7210,21 +7220,21 @@ function renderModal(): string {
     return `
       <div class="wn-spotlight-layer" id="wn-spotlight-layer">
         <div class="wn-spotlight-ring" id="wn-spotlight-ring"></div>
-        <div class="wn-popover" id="wn-popover" role="dialog" aria-label="${esc(isEn ? item.titleEn : item.titleZh)}">
+        <div class="wn-popover" id="wn-popover" role="dialog" aria-label="${esc(isId ? item.titleId || item.titleEn : isEn ? item.titleEn : item.titleZh)}">
           <div class="wn-popover-head">
-            <span class="badge ok">${esc(isEn ? item.badgeEn : item.badgeZh)}</span>
+            <span class="badge ok">${esc(isId ? item.badgeId || item.badgeEn : isEn ? item.badgeEn : item.badgeZh)}</span>
             <span class="wn-step-label">${idx + 1} / ${total}</span>
             <span class="spacer"></span>
             <button class="icon-op" id="btn-whats-new-skip" title="${bi("跳过指引", "Skip tour")}">${ICO.close}</button>
           </div>
-          <div class="wn-popover-title">${esc(isEn ? item.titleEn : item.titleZh)}</div>
-          <div class="wn-popover-desc">${esc(isEn ? item.descEn : item.descZh)}</div>
+          <div class="wn-popover-title">${esc(isId ? item.titleId || item.titleEn : isEn ? item.titleEn : item.titleZh)}</div>
+          <div class="wn-popover-desc">${esc(isId ? item.descId || item.descEn : isEn ? item.descEn : item.descZh)}</div>
           <div class="wn-popover-foot">
             <div class="wn-step-dots">${dotsHtml}</div>
             <div class="wn-popover-btns">
               ${
                 item.action
-                  ? `<button class="btn xs" data-whats-new-action="${esc(item.action)}">${esc(isEn ? item.actionLabelEn || "Try it" : item.actionLabelZh || "打开看看")}</button>`
+                  ? `<button class="btn xs" data-whats-new-action="${esc(item.action)}">${esc(isId ? item.actionLabelId || item.actionLabelEn || "Coba" : isEn ? item.actionLabelEn || "Try it" : item.actionLabelZh || "打开看看")}</button>`
                   : ""
               }
               ${idx > 0 ? `<button class="btn xs" id="btn-whats-new-prev">${bi("上一步", "Back")}</button>` : ""}
@@ -10886,7 +10896,7 @@ function bindEvents(): void {
           m.workflowMode = tpl.workflowMode;
           m.sharedContext = tpl.sharedContext;
           const mapped: Record<string, string> = {};
-          for (const r of applyGroupTemplateToMembers(tpl, m.members)) {
+          for (const r of applyGroupTemplateToMembers(tpl, m.members, resolveLang(languagePref))) {
             mapped[memberId(r.member)] = r.role;
           }
           m.memberRoles = mapped;
@@ -10935,7 +10945,7 @@ function bindEvents(): void {
                 memberRoles:
                   customRoles.length > 0 || m.rolesDirty
                     ? customRoles
-                    : applyGroupTemplateToMembers(tpl, members),
+                    : applyGroupTemplateToMembers(tpl, members, resolveLang(languagePref)),
               });
             } else if (customRoles.length > 0) {
               await api.updateGroupKnowledge({

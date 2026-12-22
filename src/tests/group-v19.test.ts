@@ -33,9 +33,9 @@ test("Commander workflow builds dispatch, execute, and synthesize instructions",
     { alias: "GPT", role: "性能优化" },
   ];
   const dispatch = buildCommanderStageInstruction("dispatch", "MuseLead", peers);
-  assert.match(dispatch, /总指挥官（MuseLead）/);
-  assert.match(dispatch, /@Claude（角色：安全审计）/);
-  assert.match(dispatch, /@GPT（角色：性能优化）/);
+  assert.match(dispatch, /Commander \(MuseLead\)/);
+  assert.match(dispatch, /@Claude \(peran: 安全审计\)/);
+  assert.match(dispatch, /@GPT \(peran: 性能优化\)/);
 
   const execute = buildCommanderStageInstruction(
     "execute",
@@ -46,7 +46,7 @@ test("Commander workflow builds dispatch, execute, and synthesize instructions",
     "安全审计"
   );
   assert.match(execute, /1\. @Claude 查 XSS/);
-  assert.match(execute, /角色：安全审计/);
+  assert.match(execute, /peran: 安全审计/);
 
   const synth = buildCommanderStageInstruction(
     "synthesize",
@@ -60,7 +60,7 @@ test("Commander workflow builds dispatch, execute, and synthesize instructions",
       { author: "GPT", content: "缓存命中率提升 40%" },
     ]
   );
-  assert.match(synth, /汇总拍板/);
+  assert.match(synth, /Rangkuman & Keputusan/);
   assert.match(synth, /无高危 XSS/);
   assert.match(synth, /缓存命中率提升 40%/);
 });
@@ -71,13 +71,13 @@ test("Multi-round discussion prompt formats intermediate and final rounds", () =
     { author: "Muse B", content: "需要补安全门禁" },
   ];
   const r2 = buildDiscussionRoundInstruction(2, 4, "Muse A", prev);
-  assert.match(r2, /第 2\/4 轮/);
+  assert.match(r2, /ronde 2\/4/);
   assert.match(r2, /建议优先做 MVP/);
-  assert.doesNotMatch(r2, /这是最后一轮/);
+  assert.doesNotMatch(r2, /ronde terakhir/);
 
   const r4 = buildDiscussionRoundInstruction(4, 4, "Muse A", prev);
-  assert.match(r4, /第 4\/4 轮/);
-  assert.match(r4, /这是最后一轮/);
+  assert.match(r4, /ronde 4\/4/);
+  assert.match(r4, /ronde terakhir/);
 });
 
 test("4 scenario templates assign roles cleanly to arbitrary member counts", () => {

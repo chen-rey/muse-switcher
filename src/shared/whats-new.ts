@@ -10,21 +10,26 @@ export interface WhatsNewItem {
   id: string;
   badgeZh: string;
   badgeEn: string;
+  badgeId?: string;
   titleZh: string;
   titleEn: string;
+  titleId?: string;
   descZh: string;
   descEn: string;
+  descId?: string;
   targetSelector?: string;
   fallbackSelector?: string;
   action?: WhatsNewActionKind;
   actionLabelZh?: string;
   actionLabelEn?: string;
+  actionLabelId?: string;
 }
 
 export interface WhatsNewRelease {
   version: string;
   headlineZh: string;
   headlineEn: string;
+  headlineId?: string;
   items: WhatsNewItem[];
 }
 
@@ -36,59 +41,59 @@ export const WHATS_NEW_RELEASES: readonly WhatsNewRelease[] = [
   {
     version: "1.9.6",
     headlineZh: "v1.9.6 新功能指引",
-    headlineEn: "What's New in v1.9.6",
+    headlineEn: "What's New in v1.9.6", headlineId: "Yang Baru di v1.9.6",
     items: [
       {
         id: "quote-and-space-handoff",
         badgeZh: "单聊升级",
-        badgeEn: "CHAT",
+        badgeEn: "CHAT", badgeId: "CHAT",
         titleZh: "卡片式划词引用 & Shared Spaces 跨号接力",
-        titleEn: "Visual Quote Reply & Shared Spaces Handoff",
+        titleEn: "Visual Quote Reply & Shared Spaces Handoff", titleId: "Balas Kutip Visual & Relay Shared Spaces",
         descZh: "在单聊里划选文字即可弹出精致的卡片式「引用回复」（发送时自动带入引用上下文）；单聊顶栏新增「空间接力」，一键把官方 Shared Space 丢给另一个账号继续协作，零社交图谱关联。",
-        descEn: "Select any text in Muse chat for a sleek floating Quote Card above the composer; use Space Handoff in the chat bar to open a Shared Space in another isolated account.",
+        descEn: "Select any text in Muse chat for a sleek floating Quote Card above the composer; use Space Handoff in the chat bar to open a Shared Space in another isolated account.", descId: "Pilih teks apa pun di chat Muse untuk Kartu Kutip melayang di atas composer; pakai Relay Space di bar chat untuk membuka Shared Space di akun terisolasi lain.",
         targetSelector: "#btn-handoff-space",
         fallbackSelector: '[data-nav="accounts"]',
         actionLabelZh: "知道了",
-        actionLabelEn: "Got it",
+        actionLabelEn: "Got it", actionLabelId: "Paham",
       },
       {
         id: "group-telemetry-and-space",
         badgeZh: "群聊升级",
-        badgeEn: "GROUPS",
+        badgeEn: "GROUPS", badgeId: "GRUP",
         titleZh: "群成员实时状态条（防假死）& 绑定共享 Space",
-        titleEn: "Live Group Telemetry & Pinned Shared Space",
+        titleEn: "Live Group Telemetry & Pinned Shared Space", titleId: "Telemetri Grup Live & Shared Space Terpin",
         descZh: "群聊顶部实时显示每个账号的预热/排队/干活耗时与 45 秒疑似假死预警，支持一键预热本群冷账号；顶栏支持钉选官方 Shared Space 白板供全群直达。",
-        descEn: "Track every member's warm/queued/working/stalled status live at the top of group chats, one-click warm cold accounts, and pin a Shared Space to the room.",
+        descEn: "Track every member's warm/queued/working/stalled status live at the top of group chats, one-click warm cold accounts, and pin a Shared Space to the room.", descId: "Pantau status warm/antre/bekerja/macet tiap anggota secara live di atas grup, hangatkan akun dingin sekali klik, dan pin Shared Space ke ruangan.",
         targetSelector: '[data-nav="groups"]',
         action: "open_groups",
         actionLabelZh: "去群聊看看",
-        actionLabelEn: "Open Groups",
+        actionLabelEn: "Open Groups", actionLabelId: "Buka Grup",
       },
       {
         id: "tools-drawer-and-backup",
         badgeZh: "界面减负",
-        badgeEn: "UX",
+        badgeEn: "UX", badgeId: "UX",
         titleZh: "顶栏「工具」抽屉 & 左下角一键跨设备迁移",
-        titleEn: "Tools Drawer & One-Click Backup/Migrate",
+        titleEn: "Tools Drawer & One-Click Backup/Migrate", titleId: "Laci Alat & Backup/Migrasi Sekali Klik",
         descZh: "分屏、用量统计、定时任务、迷你窗与手机互联收进右上角「工具」弹出菜单；账号侧边栏左下角直达「备份/迁移」，一键导出全部账号到另一台电脑。",
-        descEn: "Secondary tools now live cleanly in the animated Tools menu, and Backup/Migrate is one click away at the bottom-left of the Accounts sidebar.",
+        descEn: "Secondary tools now live cleanly in the animated Tools menu, and Backup/Migrate is one click away at the bottom-left of the Accounts sidebar.", descId: "Tool sekunder kini rapi di menu Alat beranimasi, dan Backup/Migrasi sekali klik di kiri bawah sidebar Akun.",
         targetSelector: "#btn-topbar-tools-menu",
         fallbackSelector: ".sidebar-foot-link",
         actionLabelZh: "真清爽",
-        actionLabelEn: "Nice",
+        actionLabelEn: "Nice", actionLabelId: "Rapi",
       },
       {
         id: "tray-auto-approve-and-mcp",
         badgeZh: "自动化升级",
-        badgeEn: "AUTO",
+        badgeEn: "AUTO", badgeId: "OTOMATIS",
         titleZh: "托盘挂机自动审批 & MCP 7 工具 / MuseLink 协同",
-        titleEn: "Minimized Auto-Approve & 7 MCP Tools / MuseLink",
+        titleEn: "Minimized Auto-Approve & 7 MCP Tools / MuseLink", titleId: "Auto-Approve Saat Minimize & 7 Tool MCP / MuseLink",
         descZh: "最小化或藏进托盘打游戏时也能由原生定时器驱动自动审批；本地 MCP 网关新增本地文件上传、媒体下载与容器预热，并支持 MuseLink 开源生态联动。",
-        descEn: "Auto-approve now keeps firing even when minimized or hidden to tray; Local MCP Gateway adds file upload, media download & warmup alongside MuseLink synergy.",
+        descEn: "Auto-approve now keeps firing even when minimized or hidden to tray; Local MCP Gateway adds file upload, media download & warmup alongside MuseLink synergy.", descId: "Auto-approve tetap jalan walau minimize atau sembunyi di tray; MCP Gateway lokal menambah upload file, unduh media & warmup plus sinergi MuseLink.",
         targetSelector: '[data-nav="muse_code"]',
         action: "open_muse_code",
         actionLabelZh: "前往配置",
-        actionLabelEn: "Configure",
+        actionLabelEn: "Configure", actionLabelId: "Konfigurasi",
       },
     ],
   },

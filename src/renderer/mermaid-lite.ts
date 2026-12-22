@@ -198,7 +198,7 @@ function renderFlowchart(lines: string[], header: string, pal: ThemePalette, mar
   }
 
   if (nodes.size === 0) {
-    return { ok: false, svg: "", kind: "flowchart", error: "未解析到流程图节点" };
+    return { ok: false, svg: "", kind: "flowchart", error: "Node flowchart tidak ter-parse" };
   }
 
   // Assign topological layers via BFS longest-path (cycle-safe)
@@ -420,7 +420,7 @@ function renderSequence(lines: string[], pal: ThemePalette, markerId: string): M
   }
 
   if (participants.length === 0) {
-    return { ok: false, svg: "", kind: "sequenceDiagram", error: "未解析到时序图参与者" };
+    return { ok: false, svg: "", kind: "sequenceDiagram", error: "Peserta sequence diagram tidak ter-parse" };
   }
 
   const colW = 148;
@@ -493,7 +493,7 @@ function renderPie(lines: string[], header: string, pal: ThemePalette): MermaidR
   }
   const sum = items.reduce((a, b) => a + b.value, 0);
   if (items.length === 0 || sum <= 0) {
-    return { ok: false, svg: "", kind: "pie", error: "未解析到饼图数据" };
+    return { ok: false, svg: "", kind: "pie", error: "Data pie chart tidak ter-parse" };
   }
   const w = 440;
   const h = Math.max(210, items.length * 24 + 74);
@@ -543,11 +543,11 @@ function renderPie(lines: string[], header: string, pal: ThemePalette): MermaidR
 export function renderMermaidToSvg(source: string, dark = false): MermaidRenderResult {
   const cleaned = String(source || "").replace(/\r\n?/g, "\n").trim();
   if (!cleaned) {
-    return { ok: false, svg: "", kind: "unknown", error: "空图表" };
+    return { ok: false, svg: "", kind: "unknown", error: "Diagram kosong" };
   }
   const allLines = cleaned.split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith("%%"));
   if (allLines.length === 0) {
-    return { ok: false, svg: "", kind: "unknown", error: "空图表" };
+    return { ok: false, svg: "", kind: "unknown", error: "Diagram kosong" };
   }
   const header = allLines[0];
   const body = allLines.slice(1);
@@ -573,5 +573,5 @@ export function renderMermaidToSvg(source: string, dark = false): MermaidRenderR
   if (/^pie\b/i.test(header)) {
     return renderPie(body, header, pal);
   }
-  return { ok: false, svg: "", kind: header.split(/\s+/)[0] || "unknown", error: "暂不支持此 Mermaid 图表类型，已展示源码" };
+  return { ok: false, svg: "", kind: header.split(/\s+/)[0] || "unknown", error: "Tipe diagram Mermaid ini belum didukung; source ditampilkan" };
 }

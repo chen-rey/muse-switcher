@@ -65,6 +65,8 @@ export function parseAtMentions(
     }
     const after = content.slice(idx + 1);
     if (
+      after.startsWith("semua anggota") ||
+      after.startsWith("semua") ||
       after.startsWith("全体成员") ||
       after.startsWith("全体") ||
       after.startsWith("所有人") ||
@@ -114,7 +116,7 @@ export function stripRoutingMentions(
   content: string,
   eligibleMembers: EligibleMember[]
 ): string {
-  const aliases = [...eligibleMembers.map((m) => m.alias), "全体成员", "全体", "所有人", "all", "muse", "api", "cli"].sort(
+  const aliases = [...eligibleMembers.map((m) => m.alias), "semua anggota", "semua", "全体成员", "全体", "所有人", "all", "muse", "api", "cli"].sort(
     (a, b) => b.length - a.length
   );
 
@@ -172,13 +174,13 @@ export function selectAutoChannelAccount(
   excluded: MemberKey[]
 ): EligibleMember {
   const now = ctx.nowMs ?? Date.now();
-  const channelLabel = channel === "muse" ? "Muse" : channel === "api" ? "OpenAI API" : "本地 CLI";
+  const channelLabel = channel === "muse" ? "Muse" : channel === "api" ? "OpenAI API" : "CLI Lokal";
   const candidatesRaw = eligibleMembers.filter(
     (m) => m.key.kind === channel && !excluded.some((ex) => memberKeysEqual(ex, m.key))
   );
 
   if (candidatesRaw.length === 0) {
-    throw new Error(`渠道「${channelLabel}」下暂无可用成员`);
+    throw new Error(`Tidak ada anggota tersedia di kanal "${channelLabel}"`);
   }
 
   const usable: Array<{
@@ -230,7 +232,7 @@ export function selectAutoChannelAccount(
   }
 
   if (usable.length === 0) {
-    throw new Error(`渠道「${channelLabel}」下所有账号额度已耗尽或待授权`);
+    throw new Error(`Semua akun di kanal "${channelLabel}" kuotanya habis atau menunggu otorisasi`);
   }
 
   const stickyKey = ctx.stickyChannelAccount.get(`${ctx.group.id}:${channel}`);
@@ -284,14 +286,14 @@ export function buildGroupMemberPrompt(params: {
   const sysSections: string[] = [];
   if (includeKnowledge) {
     if (myRole) {
-      sysSections.push(`你的群聊角色：${myRole}（请侧重从该视角回答）。`);
+      sysSections.push(`[Peranmu]\n${myRole} (jawab terutama dari sudut pandang itu).`);
     }
     if (group.sharedContext.trim()) {
-      sysSections.push(`[共享上下文]\n${group.sharedContext.trim().slice(0, 3200)}`);
+      sysSections.push(`[Konteks bersama grup]\n${group.sharedContext.trim().slice(0, 3200)}`);
     }
     if (allSkills.length > 0) {
-      const lines = allSkills.map((sk) => `- 《${sk.name.trim()}》：${sk.content.trim()}`);
-      sysSections.push(`[已启用技能]\n${lines.join("\n").slice(0, 4200)}`);
+      const lines = allSkills.map((sk) => `- "${sk.name.trim()}": ${sk.content.trim()}`);
+      sysSections.push(`[Skill bersama aktif]\n${lines.join("\n").slice(0, 4200)}`);
     }
   }
 
@@ -301,14 +303,14 @@ export function buildGroupMemberPrompt(params: {
       .map((m) => `@${m.alias}`);
     if (peers.length > 0 && hopDepth < group.maxRelayHops) {
       sysSections.push(
-        `[A2A 接力规则] 你是「${memberAlias}」。若需要其他成员继续补充或验证，可在回复末尾用 ${peers.join(" / ")} 点名接力（剩余可接力 ${group.maxRelayHops - hopDepth} 跳）；若结论已完整则无需点名。`
+        `[Aturan relay A2A] Kamu adalah "${memberAlias}". Bila anggota lain perlu melanjutkan atau memverifikasi, sebut ${peers.join(" / ")} di akhir balasan untuk relay (sisa relay ${group.maxRelayHops - hopDepth} lompatan); bila kesimpulan sudah lengkap, tidak perlu menyebut siapa pun.`
       );
     }
   }
 
   const stageClean = (stageInstruction || "").trim();
   if (stageClean) {
-    sysSections.push(`[阶段要求]\n${stageClean}`);
+    sysSections.push(`[Instruksi tahap]\n${stageClean}`);
   }
 
   const systemPrompt = sysSections.join("\n\n");
@@ -320,8 +322,8 @@ export function buildGroupMemberPrompt(params: {
 
   const combinedWebPrompt = [
     systemPrompt,
-    `[当前问题]\n${userPrompt}`,
-    "（请直接回答「当前问题」，不要复述上方方括号标题）",
+    `[Pertanyaan saat ini]\n${userPrompt}`,
+    "(Jawab langsung \"Pertanyaan saat ini\", jangan ulangi judul dalam kurung siku di atas)",
   ].join("\n\n");
 
   return { systemPrompt, userPrompt, combinedWebPrompt };
@@ -334,28 +336,28 @@ export function buildReviewStageInstruction(
   critiques: Array<{ author: string; content: string }> = []
 ): string {
   if (stage === "draft") {
-    return "你负责「方案初稿」阶段：请先给出一份结构清晰、可落地的首版方案或核心解答，供后续成员交叉评审。";
+    return "Kamu bertanggung jawab atas tahap \"Draft Awal\": beri dulu rencana/jawaban inti versi pertama yang terstruktur dan bisa diterapkan, untuk direview silang anggota berikutnya.";
   }
   if (stage === "critique") {
     return [
-      `你负责「交叉评审」阶段。以下是「${draftAuthor}」提交的方案初稿：`,
+      `Kamu bertanggung jawab atas tahap \"Review Silang\". Berikut draft awal dari \"${draftAuthor}\":`,
       "---",
       draftText.slice(0, 3500),
       "---",
-      "请重点指出该初稿的遗漏、边界风险、假设漏洞或可优化点，并提出具体改进建议。",
+      "Tunjukkan yang terlewat, risiko kasus tepi, celah asumsi, atau titik optimasi draft itu, dan beri saran perbaikan konkret.",
     ].join("\n");
   }
   const critiqueSummary = critiques
-    .map((c) => `【${c.author} 评审意见】\n${c.content.slice(0, 1800)}`)
+    .map((c) => `[${c.author} — masukan review]\n${c.content.slice(0, 1800)}`)
     .join("\n\n");
   return [
-    `你负责「综合定稿」阶段。以下是「${draftAuthor}」的方案初稿与评审意见：`,
-    "--- 初稿 ---",
+    `Kamu bertanggung jawab atas tahap \"Finalisasi\". Berikut draft awal \"${draftAuthor}\" dan masukan review-nya:`,
+    "--- Draft awal ---",
     draftText.slice(0, 2500),
-    "--- 评审意见 ---",
+    "--- Masukan review ---",
     critiqueSummary.slice(0, 4000),
     "---",
-    "请吸收合理建议、修正已发现问题，输出最终定稿结论。",
+    "Serap saran yang masuk akal, perbaiki masalah yang ditemukan, keluarkan kesimpulan final.",
   ].join("\n");
 }
 
@@ -370,34 +372,34 @@ export function buildCommanderStageInstruction(
 ): string {
   if (stage === "dispatch") {
     const roster = peers
-      .map((p, idx) => `${idx + 1}. @${p.alias}${p.role ? `（角色：${p.role}）` : ""}`)
+      .map((p, idx) => `${idx + 1}. @${p.alias}${p.role ? ` (peran: ${p.role})` : ""}`)
       .join("\n");
     return [
-      `你担任本轮「总指挥官（${commanderAlias}）」，负责拆解任务并派活给以下专家成员：`,
+      `Kamu adalah \"Commander (${commanderAlias})\" ronde ini, bertugas membagi tugas ke anggota ahli berikut:`,
       roster,
-      "请输出清晰的任务拆解与分工方案，明确每位成员 @成员名 的子任务目标、关注边界与交付要求，篇幅精炼可执行。",
+      "Keluarkan pembagian tugas yang jelas: untuk tiap anggota @nama, sebutkan tujuan subtugas, batas fokus, dan hasil yang harus diserahkan. Ringkas dan bisa dikerjakan.",
     ].join("\n");
   }
   if (stage === "execute") {
     return [
-      `你正在执行总指挥官「${commanderAlias}」分配的专家子任务（你是「${workerAlias}」${workerRole ? `，角色：${workerRole}` : ""}）。`,
-      "--- 指挥官分工方案 ---",
+      `Kamu menjalankan subtugas ahli yang dibagi Commander \"${commanderAlias}\" (kamu adalah \"${workerAlias}\"${workerRole ? `, peran: ${workerRole}` : ""}).`,
+      "--- Pembagian tugas commander ---",
       planText.slice(0, 3200),
       "---",
-      "请聚焦分配给你的子任务与专业视角，给出扎实、可验证的具体成果或分析，无需重复他人的部分。",
+      "Fokus pada subtugas dan sudut pandang ahlimu, beri hasil atau analisis konkret yang bisa diverifikasi, tanpa mengulang bagian orang lain.",
     ].join("\n");
   }
   const resultsText = workerResults
-    .map((r) => `【${r.author} 交付成果】\n${r.content.slice(0, 2000)}`)
+    .map((r) => `[${r.author} — hasil kerja]\n${r.content.slice(0, 2000)}`)
     .join("\n\n");
   return [
-    `你是总指挥官「${commanderAlias}」，现进入「汇总拍板」阶段。`,
-    "--- 你之前的分工方案 ---",
+    `Kamu adalah Commander \"${commanderAlias}\", sekarang masuk tahap \"Rangkuman & Keputusan\".`,
+    "--- Pembagian tugasmu sebelumnya ---",
     planText.slice(0, 1600),
-    "--- 各专家交付成果 ---",
+    "--- Hasil kerja para ahli ---",
     resultsText.slice(0, 4800),
     "---",
-    "请整合所有专家交付内容，裁决分歧、补齐衔接，输出最终可执行的综合结论与行动清单。",
+    "Gabungkan semua hasil ahli, putuskan perbedaan pendapat, lengkapi sambungannya, dan keluarkan kesimpulan akhir yang bisa dikerjakan plus daftar tindakan.",
   ].join("\n");
 }
 
@@ -408,17 +410,17 @@ export function buildDiscussionRoundInstruction(
   prevRoundReplies: Array<{ author: string; content: string }>
 ): string {
   const prevSummary = prevRoundReplies
-    .map((r) => `【${r.author}】\n${r.content.slice(0, 1500)}`)
+    .map((r) => `[${r.author}]\n${r.content.slice(0, 1500)}`)
     .join("\n\n");
   const isFinal = roundIndex >= totalRounds;
   return [
-    `当前进入多轮托管讨论第 ${roundIndex}/${totalRounds} 轮（你是「${memberAlias}」）。以下是上一轮各成员的观点：`,
+    `Diskusi terkelola multi-ronde, ronde ${roundIndex}/${totalRounds} (kamu adalah \"${memberAlias}\"). Berikut pendapat tiap anggota ronde sebelumnya:`,
     "---",
     prevSummary.slice(0, 4200),
     "---",
     isFinal
-      ? "这是最后一轮：请直接针对分歧点收敛共识，给出你修正后的最终核心立场与落地建议（不要重复客套）。"
-      : "请直接回应其他成员的观点：指出你认同/质疑的地方、补充关键遗漏，推动讨论向可执行结论收敛。",
+      ? "Ini ronde terakhir: kerucutkan langsung ke titik perbedaan, beri posisi inti akhirmu yang sudah direvisi dan saran penerapan (tanpa basa-basi)."
+      : "Tanggapi langsung pendapat anggota lain: sebutkan yang kamu setujui/ragukan, lengkapi yang terlewat, dorong diskusi ke kesimpulan yang bisa dikerjakan.",
   ].join("\n");
 }
 
@@ -438,10 +440,10 @@ export function summarizeLatestRoundForContext(group: GroupChatRecord): string |
   if (replies.length === 0) return null;
 
   const topic = userMsg.content.replace(/\s+/g, " ").trim().slice(0, 42);
-  const lines = [`[本轮结论汇总 · ${topic}]`];
+  const lines = [`[Rangkuman kesimpulan ronde ini · ${topic}]`];
   for (const rep of replies) {
     const snippet = rep.content.replace(/\s+/g, " ").trim().slice(0, 320);
-    const stageTag = rep.stageLabel ? `（${rep.stageLabel}）` : "";
+    const stageTag = rep.stageLabel ? ` (${rep.stageLabel})` : "";
     lines.push(`- ${rep.senderName}${stageTag}: ${snippet}`);
   }
   return lines.join("\n");

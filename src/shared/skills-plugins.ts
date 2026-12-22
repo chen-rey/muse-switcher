@@ -65,7 +65,7 @@ export const BUILTIN_SKILL_PRESETS: Array<{
     category: "Riset",
     scope: "global",
     content:
-      "请以结构化Riset报告格式回答：1) 核心结论摘要（3条以内）；2) 关键维度对比表；3) 风险与盲区；4) 推荐下一步行动。",
+      "Jawab dengan format laporan riset terstruktur: 1) ringkasan kesimpulan inti (maksimal 3); 2) tabel perbandingan dimensi kunci; 3) risiko dan titik buta; 4) rekomendasi langkah berikutnya.",
   },
   {
     id: "preset-code-refactor",
@@ -263,7 +263,7 @@ export function parseSkillMarkdown(
   const slug = slugifySkillName(frontmatter.slug || name);
   const content = body.slice(0, 6000);
   if (!content) {
-    throw new Error(`技能「${name}」缺少指令正文`);
+    throw new Error(`Skill "${name}" tidak punya isi instruksi`);
   }
 
   return {
@@ -320,14 +320,14 @@ export function validateAndNormalizePluginManifest(rawJson: string): PluginRecor
   try {
     parsed = JSON.parse(rawJson.trim());
   } catch (err) {
-    throw new Error(`插件 JSON 语法无效: ${err instanceof Error ? err.message : String(err)}`);
+    throw new Error(`Sintaks JSON plugin tidak valid: ${err instanceof Error ? err.message : String(err)}`);
   }
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-    throw new Error("插件清单必须是 JSON 对象");
+    throw new Error("Manifest plugin harus berupa objek JSON");
   }
   const obj = parsed as Record<string, unknown>;
   const name = typeof obj.name === "string" ? obj.name.trim().slice(0, 48) : "";
-  if (!name) throw new Error("插件缺少有效的 name 字段");
+  if (!name) throw new Error("Plugin tidak punya field name yang valid");
 
   const rawId = typeof obj.id === "string" ? obj.id.trim() : "";
   const id =
@@ -383,13 +383,13 @@ export function validateAndNormalizePluginManifest(rawJson: string): PluginRecor
       try {
         parsedUrl = new URL(wUrl);
       } catch {
-        throw new Error(`Webhook「${wName}」URL 格式无效`);
+        throw new Error(`Format URL webhook "${wName}" tidak valid`);
       }
       const isLocalHttp =
         parsedUrl.protocol === "http:" &&
         ["localhost", "127.0.0.1", "::1", "[::1]"].includes(parsedUrl.hostname.toLowerCase());
       if (parsedUrl.protocol !== "https:" && !isLocalHttp) {
-        throw new Error(`Webhook「${wName}」仅允许 https:// 或本机 http://localhost`);
+        throw new Error(`Webhook "${wName}" hanya boleh https:// atau http://localhost lokal`);
       }
       const method = String(wh.method ?? "POST").toUpperCase() === "GET" ? "GET" : "POST";
       const insertRaw = String(wh.insertMode ?? "append_composer");
@@ -439,7 +439,7 @@ export function validateAndNormalizePluginManifest(rawJson: string): PluginRecor
   }
 
   if (!customCss && slashCommands.length === 0 && webhooks.length === 0 && bundledSkills.length === 0) {
-    throw new Error("Kustom插件至少需包含 customCss、slashCommands、webhooks 或 bundledSkills 之一");
+    throw new Error("Plugin kustom minimal harus berisi salah satu: customCss, slashCommands, webhooks, atau bundledSkills");
   }
 
   return {
@@ -466,28 +466,28 @@ export function validateAndNormalizePluginManifest(rawJson: string): PluginRecor
 export const SAMPLE_CUSTOM_PLUGIN_MANIFEST = JSON.stringify(
   {
     id: "muse-dev-toolkit",
-    name: "Muse 开发者效率套件",
+    name: "Paket Produktivitas Developer Muse",
     version: "1.0.0",
     author: "Community",
     category: "bundle",
-    description: "包含代码审查快捷指令、紧凑阅读 CSS 以及 PR Review技能包。",
-    customCss: "/* 更紧凑的对话行高 */\nmain p { line-height: 1.62; }",
+    description: "Berisi perintah cepat review kode, CSS baca ringkas, dan paket skill PR Review.",
+    customCss: "/* Tinggi baris chat lebih ringkas */\nmain p { line-height: 1.62; }",
     slashCommands: [
       {
         command: "pr-review",
-        title: "PR 变更审查",
-        description: "按严重度输出 Code Review 意见",
+        title: "Review Perubahan PR",
+        description: "Keluarkan masukan code review per tingkat keparahan",
         template:
-          "请审查以下代码变更，按 [阻塞问题 / 潜在风险 / 风格建议] 分类输出，并给出修复代码：\n\n{{input}}",
+          "Review perubahan kode berikut, keluarkan per kategori [masalah penghambat / risiko potensial / saran gaya], dan beri kode perbaikannya:\n\n{{input}}",
       },
     ],
     bundledSkills: [
       {
-        name: "严格类型检查思维",
+        name: "Pola Pikir Cek Tipe Ketat",
         slug: "strict-types",
-        description: "回答编程问题时显式校验空值、错误路径与边界类型。",
+        description: "Saat menjawab soal pemrograman, cek eksplisit nilai kosong, jalur error, dan tipe kasus tepi.",
         category: "Teknik",
-        content: "编写或分析代码时，显式检查 null/undefined、异步异常和并发竞态，不省略错误处理。",
+        content: "Saat menulis/menganalisis kode, cek eksplisit null/undefined, exception async, dan race condition; jangan lewatkan penanganan error.",
       },
     ],
   },

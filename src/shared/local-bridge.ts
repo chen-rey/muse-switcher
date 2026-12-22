@@ -39,10 +39,10 @@ export function buildLocalBridgeSystemPrompt(cfg: LocalBridgeConfig, isEn: boole
   const shellLine = cfg.allowShell
     ? isEn
       ? '- `shell_run`: `{ "command": "...", "cwd": "<whitelisted dir>" }` (always requires user confirmation)'
-      : '- `shell_run`: `{ "command": "要执行的命令", "cwd": "白名单内的工作目录" }`（每次执行均需用户手动确认）'
+      : '- `shell_run`: `{ "command": "perintah yang dijalankan", "cwd": "folder kerja dalam whitelist" }` (setiap eksekusi wajib konfirmasi manual pengguna)'
     : isEn
       ? "- `shell_run`: disabled by user"
-      : "- `shell_run`：当前未开启";
+      : "- `shell_run`: belum diaktifkan";
 
   if (isEn) {
     return [
@@ -65,21 +65,21 @@ export function buildLocalBridgeSystemPrompt(cfg: LocalBridgeConfig, isEn: boole
   }
 
   return [
-    "【已挂载 Muse Switcher 本机电脑桥接】",
-    "你现在可以在下方白名单目录范围内请求操作我的本机电脑。需要调用时，请在回复末尾输出如下精确格式的单条指令块：",
-    '<<<MUSE_LOCAL_TOOL {"tool":"fs_list_dir","args":{"path":"目录路径"}} >>>',
+    "[Bridge komputer lokal Muse Switcher terpasang]",
+    "Kamu sekarang bisa meminta operasi komputer lokal saya dalam folder whitelist di bawah. Bila perlu memanggil, keluarkan satu blok perintah format persis berikut di akhir balasan:",
+    '<<<MUSE_LOCAL_TOOL {"tool":"fs_list_dir","args":{"path":"path folder"}} >>>',
     "",
-    "已授权白名单目录：",
+    "Folder whitelist terotorisasi:",
     dirList,
     "",
-    "可用本机工具：",
-    '- `fs_list_dir`：`{ "path": "白名单内目录路径" }`（列出目录文件）',
-    '- `fs_read_file`：`{ "path": "白名单内文件路径" }`（读取文本文件）',
-    '- `fs_write_file`：`{ "path": "白名单内文件路径", "content": "完整文件内容" }`（写入/修改文件，需用户审批）',
-    '- `sys_open_path`：`{ "path": "白名单内文件或文件夹" }`（用系统默认应用打开）',
+    "Tool lokal tersedia:",
+    '- `fs_list_dir`: `{ "path": "path folder dalam whitelist" }` (daftar file folder)',
+    '- `fs_read_file`: `{ "path": "path file dalam whitelist" }` (baca file teks)',
+    '- `fs_write_file`: `{ "path": "path file dalam whitelist", "content": "isi file lengkap" }` (tulis/ubah file, wajib persetujuan pengguna)',
+    '- `sys_open_path`: `{ "path": "file atau folder dalam whitelist" }` (buka dengan aplikasi default sistem)',
     shellLine,
     "",
-    "规则：每次回复最多输出 1 个 `<<<MUSE_LOCAL_TOOL ... >>>` 调用块，然后等待我回传 `[LOCAL_TOOL_RESULT]` 后再继续下一步。",
+    "Aturan: tiap balasan maksimal 1 blok panggilan `<<<MUSE_LOCAL_TOOL ... >>>`, lalu tunggu saya kirim balik `[LOCAL_TOOL_RESULT]` sebelum lanjut langkah berikutnya.",
   ].join("\n");
 }
 

@@ -64,10 +64,10 @@ export function selectShareMessages(
 }
 
 function workflowModeLabel(mode: string): string {
-  if (mode === "commander") return "指挥官模式";
-  if (mode === "review") return "评审流水线";
-  if (mode === "a2a_relay") return "A2A 接力";
-  return "并行讨论";
+  if (mode === "commander") return "Mode Commander";
+  if (mode === "review") return "Pipeline Review";
+  if (mode === "a2a_relay") return "Relay A2A";
+  return "Diskusi Paralel";
 }
 
 function ellipsizeLine(s: string): string {
@@ -148,7 +148,7 @@ export async function renderGroupShareCard(opts: ShareCardOptions): Promise<Shar
   const selection = selectShareMessagesWithMeta(group, scope);
   const messages = selection.messages;
   if (messages.length === 0) {
-    throw new Error("当前群聊暂无可导出的消息");
+    throw new Error("Grup ini belum punya pesan yang bisa diekspor");
   }
 
   const W = 760;
@@ -194,7 +194,7 @@ export async function renderGroupShareCard(opts: ShareCardOptions): Promise<Shar
   measureCanvas.width = W;
   measureCanvas.height = 100;
   const mctx = measureCanvas.getContext("2d");
-  if (!mctx) throw new Error("当前环境无法初始化画布渲染上下文");
+  if (!mctx) throw new Error("Lingkungan ini tidak bisa menginisialisasi konteks render canvas");
   const bodyFont = '400 14.5px -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", sans-serif';
   const boldFont = '700 14px -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", sans-serif';
   const smallFont = '500 12px -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", sans-serif';
@@ -210,13 +210,13 @@ export async function renderGroupShareCard(opts: ShareCardOptions): Promise<Shar
 
   const items: LayoutItem[] = [];
   for (const msg of messages) {
-    const senderRaw = msg.role === "user" ? "提问" : msg.senderName;
+    const senderRaw = msg.role === "user" ? "Pertanyaan" : msg.senderName;
     const senderLabel = redactEmails ? redactSensitiveText(senderRaw) : senderRaw;
     const bodyRaw = redactEmails ? redactSensitiveText(msg.content || "") : msg.content || "";
     const quoteRaw = msg.quote
       ? redactEmails
-        ? redactSensitiveText(`回复 ${msg.quote.senderName}：${msg.quote.snippet}`)
-        : `回复 ${msg.quote.senderName}：${msg.quote.snippet}`
+        ? redactSensitiveText(`Balasan untuk ${msg.quote.senderName}: ${msg.quote.snippet}`)
+        : `Balasan untuk ${msg.quote.senderName}: ${msg.quote.snippet}`
       : "";
 
     mctx.font = smallFont;
@@ -269,7 +269,7 @@ export async function renderGroupShareCard(opts: ShareCardOptions): Promise<Shar
   canvas.width = W * effDpr;
   canvas.height = totalH * effDpr;
   const ctx = canvas.getContext("2d");
-  if (!ctx) throw new Error("长图画布超出内存上限，请切换为「仅最后一轮」后重试");
+  if (!ctx) throw new Error("Canvas gambar panjang melebihi batas memori; ganti ke \"Ronde terakhir saja\" lalu coba lagi");
   ctx.scale(effDpr, effDpr);
 
   // Background
@@ -305,9 +305,9 @@ export async function renderGroupShareCard(opts: ShareCardOptions): Promise<Shar
 
   const countLabel =
     selection.omittedEarlierCount > 0 || fit.omittedOverflowCount > 0
-      ? `展示 ${fit.renderedCount}/${selection.totalEligibleCount} 条`
-      : `共 ${fit.renderedCount} 条`;
-  const metaLine = `${workflowModeLabel(group.workflowMode)} · ${group.members.length} 位协作专家 · ${countLabel} · ${new Date().toLocaleDateString("zh-CN")}`;
+      ? `Menampilkan ${fit.renderedCount}/${selection.totalEligibleCount} pesan`
+      : `Total ${fit.renderedCount} pesan`;
+  const metaLine = `${workflowModeLabel(group.workflowMode)} · ${group.members.length} ahli kolaborator · ${countLabel} · ${new Date().toLocaleDateString("id-ID")}`;
   ctx.font = smallFont;
   ctx.fillStyle = pal.sub;
   ctx.fillText(metaLine, PAD + 22, y + 62);
@@ -339,7 +339,7 @@ export async function renderGroupShareCard(opts: ShareCardOptions): Promise<Shar
 
   if (selection.omittedEarlierCount > 0) {
     drawNoticeBanner(
-      `已省略更早的 ${selection.omittedEarlierCount} 条消息（仅保留最近 ${messages.length} 条，共 ${selection.totalEligibleCount} 条）`
+      `Dilewati ${selection.omittedEarlierCount} pesan lebih lama (hanya ${messages.length} terakhir yang disimpan, total ${selection.totalEligibleCount})`
     );
   }
 
@@ -418,8 +418,8 @@ export async function renderGroupShareCard(opts: ShareCardOptions): Promise<Shar
   if (fit.hasBottomNotice && fit.omittedOverflowCount > 0) {
     const overflowNotice =
       scope === "all"
-        ? `受单张长图高度上限（10,000px）限制，后续 ${fit.omittedOverflowCount} 条消息未绘入，可尝试切换「仅最后一轮」减少内容`
-        : `受单张长图高度上限（10,000px）限制，本轮后续 ${fit.omittedOverflowCount} 条消息未绘入`;
+        ? `Terbatas tinggi maksimum gambar panjang (10.000px); ${fit.omittedOverflowCount} pesan berikutnya tidak tergambar. Coba ganti ke \"Ronde terakhir saja\" untuk mengurangi isi`
+        : `Terbatas tinggi maksimum gambar panjang (10.000px); ${fit.omittedOverflowCount} pesan berikutnya ronde ini tidak tergambar`;
     drawNoticeBanner(overflowNotice);
   }
 
@@ -427,7 +427,7 @@ export async function renderGroupShareCard(opts: ShareCardOptions): Promise<Shar
   const footY = totalH - PAD - 12;
   ctx.font = '500 12px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif';
   ctx.fillStyle = pal.sub;
-  ctx.fillText("Generated by Muse Switcher · 多号群聊协作", PAD + 6, footY);
+  ctx.fillText("Generated by Muse Switcher · Kolaborasi grup multi-akun", PAD + 6, footY);
   const rightMark = "museswitcher.org";
   const rw = ctx.measureText(rightMark).width;
   ctx.fillStyle = pal.accent;
@@ -435,7 +435,7 @@ export async function renderGroupShareCard(opts: ShareCardOptions): Promise<Shar
 
   const dataUrl = canvas.toDataURL("image/png");
   if (!dataUrl.startsWith("data:image/png;base64,") || dataUrl.length <= 64) {
-    throw new Error("长图导出失败（内容过长），请切换为「仅最后一轮」后重试");
+    throw new Error("Ekspor gambar panjang gagal (isi terlalu panjang); ganti ke \"Ronde terakhir saja\" lalu coba lagi");
   }
   return {
     dataUrl,

@@ -1391,6 +1391,8 @@ impl AppManager {
           if st.store.accounts[idx].auto_alias
             || st.store.accounts[idx].alias.starts_with("待登录账号")
             || st.store.accounts[idx].alias.starts_with("Muse 账号")
+            || st.store.accounts[idx].alias.starts_with("Akun belum login")
+            || st.store.accounts[idx].alias.starts_with("Akun Muse")
           {
             st.store.accounts[idx].alias = email;
             st.store.accounts[idx].auto_alias = true;
@@ -1994,9 +1996,9 @@ impl AppManager {
           } else if let Some(em) = &email_hint {
             em.clone()
           } else if cookies.is_empty() {
-            format!("待登录账号 {count}")
+            format!("Akun belum login {count}")
           } else {
-            format!("Muse 账号 {count}")
+            format!("Akun Muse {count}")
           };
           st.store.accounts.push(MuseAccountRecord {
             id: id.clone(),
@@ -2063,7 +2065,7 @@ impl AppManager {
           let idx = st.store.accounts.iter().position(|a| a.id == id).ok_or("账号不存在")?;
           if let Some(a) = arg0.get("alias").and_then(|v| v.as_str()).map(str::trim).filter(|s| !s.is_empty()) {
             let next: String = a.chars().take(48).collect();
-            if next != st.store.accounts[idx].alias && !next.starts_with("待登录账号") {
+            if next != st.store.accounts[idx].alias && !next.starts_with("待登录账号") && !next.starts_with("Akun belum login") {
               st.store.accounts[idx].alias = next;
               st.store.accounts[idx].auto_alias = false;
             }
@@ -2433,7 +2435,7 @@ impl AppManager {
         }
         .ok_or("暂无其他可用账号可接力续聊")?;
         let handoff = format!(
-          "请承接以下上文继续帮我处理（这是刚从另一个 Muse 账号交接过来的对话上下文）：\n\n{excerpt}\n\n请简要确认已理解上下文，然后等待我的下一步指令。"
+          "Lanjutkan bantu saya dari konteks di atas (ini konteks chat yang baru diserahkan dari akun Muse lain):\n\n{excerpt}\n\nKonfirmasi singkat bahwa kamu paham konteksnya, lalu tunggu instruksi saya berikutnya."
         );
         if let Ok(mut cb) = arboard::Clipboard::new() {
           let _ = cb.set_text(handoff.clone());
@@ -3564,7 +3566,7 @@ impl AppManager {
             g.shared_context.push_str("\n\n");
           }
           g.shared_context.push_str(&summary);
-          st.notice = Some("已将本轮结论沉淀至群聊共享上下文".into());
+          st.notice = Some("Kesimpulan ronde ini disimpan ke konteks bersama grup".into());
         }
         Ok(serde_json::to_value(self.persist_and_emit(app).await).unwrap())
       }
@@ -5016,7 +5018,7 @@ impl AppManager {
   ) -> String {
     let base = content.trim();
     let text = if base.is_empty() && has_attachments {
-      "请查看并分析附图内容。"
+      "Lihat dan analisis isi gambar terlampir."
     } else {
       base
     };
@@ -5025,7 +5027,7 @@ impl AppManager {
       if !snip.is_empty() {
         let who = q.sender_name.trim();
         let label = if who.is_empty() { "历史消息" } else { who };
-        return format!("[引用「{label}」的发言]\n{snip}\n\n{text}");
+        return format!("[Mengutip ucapan \"{label}\"]\n{snip}\n\n{text}");
       }
     }
     text.to_string()
@@ -5407,13 +5409,13 @@ impl AppManager {
         id: uuid::Uuid::new_v4().to_string(),
         role: "user".into(),
         sender: None,
-        sender_name: "我".into(),
+        sender_name: "Saya".into(),
         content: content.clone(),
         created_at_ms: ts,
         status: "done".into(),
         targets,
         error: None,
-        stage_label: if eff_rounds >= 2 { Some(format!("托管讨论 {eff_rounds} 轮")) } else { None },
+        stage_label: if eff_rounds >= 2 { Some(format!("Diskusi terkelola {eff_rounds} ronde")) } else { None },
         hop_depth: 0,
         auto_routed_channel: None,
         attachments: attachments.clone(),
@@ -5424,13 +5426,13 @@ impl AppManager {
       let mut jobs: Vec<(EligibleMember, String, Option<String>)> = Vec::new();
       for (idx, (m, auto_ch)) in dispatch_list.into_iter().enumerate() {
         let stage = if g_clone.workflow_mode == "commander" && total >= 2 {
-          if idx == 0 { Some("指挥官派活".into()) } else { Some("专家执行".into()) }
+          if idx == 0 { Some("Pembagian tugas commander".into()) } else { Some("Eksekusi ahli".into()) }
         } else if g_clone.workflow_mode == "review" && total >= 2 {
-          if idx == 0 { Some("方案初稿".into()) }
-          else if idx == total - 1 && total >= 3 { Some("综合定稿".into()) }
-          else { Some("交叉评审".into()) }
+          if idx == 0 { Some("Draft awal".into()) }
+          else if idx == total - 1 && total >= 3 { Some("Finalisasi".into()) }
+          else { Some("Review silang".into()) }
         } else if eff_rounds >= 2 {
-          Some(format!("托管讨论 1/{eff_rounds}"))
+          Some(format!("Diskusi terkelola 1/{eff_rounds}"))
         } else {
           None
         };
@@ -5882,7 +5884,7 @@ impl AppManager {
           status: "queued".into(),
           targets: vec![],
           error: None,
-          stage_label: Some("指挥官拍板".into()),
+          stage_label: Some("Keputusan commander".into()),
           hop_depth: 0,
           auto_routed_channel: commander_job.2.clone(),
           attachments: vec![],
@@ -5960,7 +5962,7 @@ impl AppManager {
             status: "queued".into(),
             targets: vec![],
             error: None,
-            stage_label: Some(format!("托管讨论 {round_idx}/{total_rounds}")),
+            stage_label: Some(format!("Diskusi terkelola {round_idx}/{total_rounds}")),
             hop_depth: 0,
             auto_routed_channel: ch.clone(),
             attachments: vec![],
@@ -6149,7 +6151,7 @@ impl AppManager {
               status: "queued".into(),
               targets: vec![],
               error: None,
-              stage_label: Some(format!("A2A 接力 #{}", hop_depth + 1)),
+              stage_label: Some(format!("Relay A2A #{}", hop_depth + 1)),
               hop_depth: hop_depth + 1,
               auto_routed_channel: None,
               attachments: vec![],
@@ -6165,7 +6167,7 @@ impl AppManager {
         }
         self.persist_and_emit(app).await;
         let handoff = format!(
-          "前序成员「{}」向你接力：\n---\n{}\n---\n原始问题：{}",
+          "Anggota sebelumnya \"{}\" me-relay ke kamu:\n---\n{}\n---\nPertanyaan awal: {}",
           res_m.alias,
           res_reply.chars().take(3200).collect::<String>(),
           raw_content
@@ -7195,7 +7197,7 @@ impl AppManager {
         let host = wv.url().ok().and_then(|u| u.host_str().map(String::from)).unwrap_or_else(|| "muse.ai".into());
         let adapter = resolve_adapter_for_host(&overrides, &host);
         let job_id = format!("relay_{}", &uuid::Uuid::new_v4().to_string()[..8]);
-        let prompt_to_send = if text.is_empty() { "请查看这张图片。" } else { text };
+        let prompt_to_send = if text.is_empty() { "Lihat gambar ini." } else { text };
         let send_js = muse_scripts::build_group_send_js(&adapter, &job_id, prompt_to_send, &attachments);
         let mut ok_sent = false;
         let mut last_err = "发送失败，请确认账号已登录且页面加载完成".to_string();
@@ -7750,7 +7752,7 @@ impl AppManager {
                       .collect();
                     if !tail.is_empty() {
                       let prompt = format!(
-                        "以下是我在上一个账号刚聊到一半的对话背景，请直接衔接继续：\n\n{}\n\n请先确认已理解上下文，准备继续下一步。",
+                        "Berikut latar chat yang baru setengah jalan di akun saya sebelumnya; sambung langsung dari sini:\n\n{}\n\nKonfirmasi dulu bahwa kamu paham konteksnya dan siap lanjut langkah berikutnya.",
                         tail.join("\n")
                       );
                       if let Ok(dest_lbl) = self.ensure_account_view(app, &best.id, false).await {

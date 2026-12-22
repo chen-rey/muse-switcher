@@ -1341,7 +1341,7 @@ pub fn default_skills(ts: i64) -> Vec<SkillRecord> {
       slug: "research-brief".into(),
       description: "Kesimpulan dulu, lalu fakta, sumber data, perbandingan kompetitor, risiko, dan saran.".into(),
       category: "Riset & Analisis".into(),
-      content: "# Brief Riset Mendalam规范\n- 开篇先给出 3 句以内的核心结论。\n- 区分【已核实事实】与【合理推断】，关键结论标注来源或依据。\n- 至少列出 2 条反面观点或潜在风险。\n- 结尾附带可执行的下一步行动清单。".into(),
+      content: "# Aturan Brief Riset Mendalam\n- Awali dengan kesimpulan inti maksimal 3 kalimat.\n- Bedakan [fakta terverifikasi] dan [inferensi wajar]; kesimpulan kunci cantumkan sumber/dasarnya.\n- Sebutkan minimal 2 pandangan berlawanan atau risiko potensial.\n- Tutup dengan daftar langkah berikutnya yang bisa dikerjakan.".into(),
       enabled: true,
       scope: "global".into(),
       source_path: None,
@@ -1354,7 +1354,7 @@ pub fn default_skills(ts: i64) -> Vec<SkillRecord> {
       slug: "code-reviewer".into(),
       description: "Temukan celah keamanan, race condition, dan cacat kasus tepi per prioritas P0/P1/P2, beri patch perbaikan minimal.".into(),
       category: "Teknik".into(),
-      content: "# Review Kode Ketat清单\n- 按 P0（阻断/安全）、P1（逻辑缺陷/性能）、P2（可维护性）分级。\n- 重点核查空值边界、并发锁、鉴权越权、错误吞没与资源泄漏。\n- 每条问题给出具体代码位置与最小可行修复方案。".into(),
+      content: "# Checklist Review Kode Ketat\n- Klasifikasi P0 (penghambat/keamanan), P1 (cacat logika/performa), P2 (keterawatan).\n- Fokus cek batas nilai kosong, kunci konkurensi, eskalasi izin, error yang ditelan, dan kebocoran resource.\n- Tiap masalah beri lokasi kode persis dan perbaikan minimal yang layak.".into(),
       enabled: true,
       scope: "global".into(),
       source_path: None,
@@ -1432,6 +1432,157 @@ pub fn migrate_legacy_builtin_skills(skills: &mut [SkillRecord]) {
       skill.description = def.description.clone();
       skill.category = def.category.clone();
       skill.content = def.content.clone();
+    }
+  }
+}
+
+/// Migrasi tahap dua: skill bawaan yang sudah termigrasi nama/deskripsinya
+/// ke Indonesia tetapi isi instruksinya masih Mandarin (default fork versi
+/// sebelumnya), plus preset riset lama. Hanya isi yang persis sama dengan
+/// versi lama yang diganti; editan pengguna tidak disentuh.
+pub fn migrate_half_translated_builtin_skills(skills: &mut [SkillRecord]) {
+  const LEGACY_CONTENT: &[(&str, &str)] = &[
+    (
+      "skill-research-brief",
+      "# Brief Riset Mendalam规范\n- 开篇先给出 3 句以内的核心结论。\n- 区分【已核实事实】与【合理推断】，关键结论标注来源或依据。\n- 至少列出 2 条反面观点或潜在风险。\n- 结尾附带可执行的下一步行动清单。",
+    ),
+    (
+      "skill-code-reviewer",
+      "# Review Kode Ketat清单\n- 按 P0（阻断/安全）、P1（逻辑缺陷/性能）、P2（可维护性）分级。\n- 重点核查空值边界、并发锁、鉴权越权、错误吞没与资源泄漏。\n- 每条问题给出具体代码位置与最小可行修复方案。",
+    ),
+    (
+      "preset-deep-research",
+      "请以结构化Riset报告格式回答：1) 核心结论摘要（3条以内）；2) 关键维度对比表；3) 风险与盲区；4) 推荐下一步行动。",
+    ),
+  ];
+  let defaults = default_skills(0);
+  for skill in skills.iter_mut() {
+    let Some((_, legacy)) = LEGACY_CONTENT
+      .iter()
+      .find(|(id, content)| skill.id == *id && skill.content == *content)
+    else {
+      continue;
+    };
+    let _ = legacy;
+    if skill.id == "preset-deep-research" {
+      skill.content = "Jawab dengan format laporan riset terstruktur: 1) ringkasan kesimpulan inti (maksimal 3); 2) tabel perbandingan dimensi kunci; 3) risiko dan titik buta; 4) rekomendasi langkah berikutnya.".into();
+    } else if let Some(def) = defaults.iter().find(|d| d.id == skill.id) {
+      skill.content = def.content.clone();
+    }
+  }
+}
+
+/// Migrasi grup lama yang dibuat dari template skenario Mandarin upstream
+/// (atau dari pemanggil template yang dulu tidak meneruskan bahasa):
+/// nama grup, peran anggota, dan konteks bersama yang persis sama dengan
+/// template lama diganti versi Indonesia. Grup/peran/konteks kustom dan
+/// yang sudah diedit pengguna tidak disentuh. Label tahap pesan lama yang
+/// persis bawaan juga diterjemahkan; isi pesan tidak diubah.
+pub fn migrate_legacy_group_templates(groups: &mut [GroupChatRecord]) {
+  // (nama lama, nama Indonesia, konteks lama, konteks Indonesia,
+  //  [(peran lama, peran Indonesia); 3])
+  const TEMPLATES: &[(&str, &str, &str, &str, [(&str, &str); 3])] = &[
+    (
+      "代码评审团",
+      "Tim Review Kode",
+      "评审原则：只输出基于代码证据的实锤问题，按 P1/P2/P3 分级，每条包含具体位置、复现场景与最小修复方案，不写空泛建议。",
+      "Prinsip review: hanya masalah terbukti dari kode, klasifikasi P1/P2/P3, tiap masalah lokasi persis, skenario reproduksi, dan perbaikan minimal; tanpa saran kosong.",
+      [
+        ("总架构师（指挥官：拆解评审维度并汇总最终修复清单）", "Arsitek utama (commander: bagi dimensi review dan rangkum daftar perbaikan akhir)"),
+        ("安全审计专家（专注鉴权、注入、SSRF、并发竞态与边界漏洞）", "Ahli audit keamanan (fokus autentikasi, injeksi, SSRF, race condition, celah kasus tepi)"),
+        ("性能与可靠性专家（专注内存泄漏、复杂度、错误处理与兼容性）", "Ahli performa & keandalan (fokus kebocoran memori, kompleksitas, penanganan error, kompatibilitas)"),
+      ],
+    ),
+    (
+      "产品需求辩论",
+      "Debat Kebutuhan Produk",
+      "讨论原则：直指核心假设，给出可量化指标或反例；优先做 20% 投入带来 80% 价值的高杠杆方案。",
+      "Prinsip diskusi: langsung asumsi inti, beri metrik terukur atau contoh tandingan; utamakan 20% usaha hasil 80% nilai.",
+      [
+        ("产品负责人（指挥官：框定目标、裁决取舍并输出 MVP 路线图）", "Product manager (commander: bingkai tujuan, putuskan trade-off, keluarkan roadmap MVP)"),
+        ("技术负责人（评估工程复杂度、维护成本与风险边界）", "Tech lead (nilai kompleksitas teknik, biaya perawatan, batas risiko)"),
+        ("增长与体验专家（聚焦留存、转化路径、上手门槛与传播点）", "Ahli growth & pengalaman (fokus retensi, jalur konversi, hambatan mulai, titik sebar)"),
+      ],
+    ),
+    (
+      "科研与论文精读",
+      "Bedah Paper Riset",
+      "精读输出要求：区分论文声称的结论与实验真正证明的结论，关键公式与流程图尽量用结构化要点或 Mermaid 表达。",
+      "Output bedah: bedakan klaim paper dan yang benar-benar dibuktikan eksperimen; rumus dan alur kunci pakai poin terstruktur atau Mermaid.",
+      [
+        ("学术主笔（指挥官：梳理核心创新点并汇总精读报告）", "Penulis akademik utama (commander: urai inovasi inti dan rangkum laporan bedah)"),
+        ("严格审稿人（质疑实验基线、消融完整性、统计显著性与边界假设）", "Reviewer ketat (pertanyakan baseline eksperimen, kelengkapan ablasi, signifikansi statistik, asumsi batas)"),
+        ("算法工程专家（评估算力成本、复现路径与实际业务迁移价值）", "Ahli teknik algoritma (nilai biaya komputasi, jalur reproduksi, nilai migrasi bisnis nyata)"),
+      ],
+    ),
+    (
+      "出海内容创作部",
+      "Studio Konten Global",
+      "写作原则：去 AI 模板味，少用空洞形容词，多用具体数字、真实痛点与截图/代码示例；保持口语自然克制。",
+      "Prinsip menulis: buang rasa template AI, kurangi kata sifat kosong, pakai angka konkret, pain point nyata, contoh screenshot/kode; bahasa natural dan terkendali.",
+      [
+        ("内容主编（指挥官：定调受众与钩子，汇总终稿）", "Editor konten (commander: tentukan audiens dan hook, rangkum draft akhir)"),
+        ("技术深度文案（提炼硬核差异化卖点、实测数据与对比案例）", "Penulis teknis mendalam (gali pembeda keras, data uji nyata, contoh perbandingan)"),
+        ("X / Twitter 爆款改写（打磨首句 Hook、短句节奏与中英双语传播感）", "Penulis ulang viral X/Twitter (poles hook kalimat pertama, ritme kalimat pendek, rasa sebar dwibahasa)"),
+      ],
+    ),
+  ];
+  // Peran cepat lama (chip peran di modal grup versi sebelumnya).
+  const QUICK_ROLES: &[(&str, &str)] = &[
+    ("负责信息检索、资料整理与事实核查，给出结构化要点", "Bertanggung jawab atas pencarian info, penyusunan bahan, dan cek fakta; beri poin terstruktur"),
+    ("负责方案策划、结构拆解与自然流畅的成稿输出", "Bertanggung jawab atas perencanaan, pembagian struktur, dan hasil akhir yang natural dan lancar"),
+    ("负责技术方案设计、边界校验与可直接运行的代码实现", "Bertanggung jawab atas desain teknis, cek kasus tepi, dan implementasi kode yang langsung bisa jalan"),
+    ("负责从反方与边界角度挑刺，找出漏洞、风险与可优化点", "Bertanggung jawab mengkritisi dari sisi lawan dan kasus tepi; temukan celah, risiko, dan titik optimasi"),
+  ];
+  for group in groups.iter_mut() {
+    for (name_zh, name_id, ctx_zh, ctx_id, roles) in TEMPLATES {
+      if group.name == *name_zh {
+        group.name = (*name_id).into();
+      }
+      if group.shared_context == *ctx_zh {
+        group.shared_context = (*ctx_id).into();
+      }
+      for member_role in group.member_roles.iter_mut() {
+        if let Some((_, role_id)) = roles.iter().find(|(role_zh, _)| member_role.role == *role_zh) {
+          member_role.role = (*role_id).into();
+        }
+      }
+    }
+    for member_role in group.member_roles.iter_mut() {
+      if let Some((_, role_id)) = QUICK_ROLES.iter().find(|(role_zh, _)| member_role.role == *role_zh) {
+        member_role.role = (*role_id).into();
+      }
+    }
+    for msg in group.messages.iter_mut() {
+      if msg.role == "user" && msg.sender_name == "我" {
+        msg.sender_name = "Saya".into();
+      }
+      if let Some(label) = msg.stage_label.take() {
+        msg.stage_label = Some(migrate_legacy_stage_label(&label));
+      }
+    }
+  }
+}
+
+fn migrate_legacy_stage_label(label: &str) -> String {
+  match label {
+    "指挥官拍板" => "Keputusan commander".into(),
+    "指挥官派活" => "Pembagian tugas commander".into(),
+    "专家执行" => "Eksekusi ahli".into(),
+    "方案初稿" => "Draft awal".into(),
+    "交叉评审" => "Review silang".into(),
+    "综合定稿" => "Finalisasi".into(),
+    _ => {
+      if let Some(rest) = label.strip_prefix("托管讨论 ") {
+        if let Some(rounds) = rest.strip_suffix(" 轮") {
+          return format!("Diskusi terkelola {rounds} ronde");
+        }
+        return format!("Diskusi terkelola {rest}");
+      }
+      if let Some(rest) = label.strip_prefix("A2A 接力 #") {
+        return format!("Relay A2A #{rest}");
+      }
+      label.to_string()
     }
   }
 }
@@ -1778,7 +1929,9 @@ pub fn load_store(path: &Path) -> MuseStoreFile {
     parsed.skills = default_skills(now_ms());
   } else {
     migrate_legacy_builtin_skills(&mut parsed.skills);
+    migrate_half_translated_builtin_skills(&mut parsed.skills);
   }
+  migrate_legacy_group_templates(&mut parsed.group_chats);
   if parsed.quick_prompts.is_empty() {
     parsed.quick_prompts = default_quick_prompts();
   } else {
@@ -1929,5 +2082,76 @@ mod builtin_migration_tests {
     assert!(by_id("builtin-custom-theme-css").custom_css.as_deref().unwrap().contains("Baca lebar"));
     let cmds = by_id("builtin-quick-skill-palette").slash_commands.as_ref().unwrap();
     assert_eq!(cmds[0].title, "Ringkasan Poin");
+  }
+}
+
+#[cfg(test)]
+mod group_template_migration_tests {
+  use super::*;
+
+  fn group(name: &str, ctx: &str, role: &str) -> GroupChatRecord {
+    GroupChatRecord {
+      id: "g1".into(),
+      name: name.into(),
+      members: vec![],
+      created_at_ms: 1,
+      messages: vec![GroupChatMessage {
+        id: "m1".into(),
+        role: "user".into(),
+        sender: None,
+        sender_name: "我".into(),
+        content: "Isi pesan pengguna".into(),
+        created_at_ms: 1,
+        status: "done".into(),
+        targets: vec![],
+        error: None,
+        stage_label: Some("托管讨论 2/3 轮".into()),
+        hop_depth: 0,
+        auto_routed_channel: None,
+        attachments: vec![],
+        quote: None,
+      }],
+      shared_context: ctx.into(),
+      shared_skills: vec![],
+      member_roles: vec![GroupMemberRole {
+        member: MemberKey { kind: "account".into(), id: "a1".into() },
+        role: role.into(),
+      }],
+      workflow_mode: "review".into(),
+      max_relay_hops: 2,
+      thread_bindings: HashMap::new(),
+    }
+  }
+
+  #[test]
+  fn legacy_group_template_becomes_indonesian() {
+    let mut groups = vec![group(
+      "代码评审团",
+      "评审原则：只输出基于代码证据的实锤问题，按 P1/P2/P3 分级，每条包含具体位置、复现场景与最小修复方案，不写空泛建议。",
+      "安全审计专家（专注鉴权、注入、SSRF、并发竞态与边界漏洞）",
+    )];
+    migrate_legacy_group_templates(&mut groups);
+    assert_eq!(groups[0].name, "Tim Review Kode");
+    assert!(groups[0].shared_context.starts_with("Prinsip review:"));
+    assert!(groups[0].member_roles[0].role.starts_with("Ahli audit keamanan"));
+    assert_eq!(groups[0].messages[0].sender_name, "Saya");
+    assert_eq!(groups[0].messages[0].stage_label.as_deref(), Some("Diskusi terkelola 2/3 ronde"));
+    assert_eq!(groups[0].messages[0].content, "Isi pesan pengguna");
+  }
+
+  #[test]
+  fn custom_group_untouched() {
+    let mut groups = vec![group("Grup Saya", "Konteks kustom", "Peran kustom")];
+    migrate_legacy_group_templates(&mut groups);
+    assert_eq!(groups[0].name, "Grup Saya");
+    assert_eq!(groups[0].shared_context, "Konteks kustom");
+    assert_eq!(groups[0].member_roles[0].role, "Peran kustom");
+  }
+
+  #[test]
+  fn legacy_stage_labels() {
+    assert_eq!(migrate_legacy_stage_label("指挥官派活"), "Pembagian tugas commander");
+    assert_eq!(migrate_legacy_stage_label("A2A 接力 #2"), "Relay A2A #2");
+    assert_eq!(migrate_legacy_stage_label("Label kustom"), "Label kustom");
   }
 }

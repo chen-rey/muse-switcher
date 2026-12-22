@@ -324,10 +324,10 @@ pub fn build_account_vault_documents(
   let trimmed_soul = soul_md.trim();
   let soul_body = if trimmed_soul.is_empty() {
     format!(
-      "# Soul · {}\n\n- 账号别名：{}\n- 备注：{}\n- 角色定位：通用 AI 协作助手（可在 Muse Switcher 共享接力库中自定义人设与长期记忆）\n",
+      "# Soul · {}\n\n- Alias akun: {}\n- Catatan: {}\n- Peran: asisten kolaborasi AI umum (persona dan memori jangka panjang bisa disesuaikan di vault relay bersama Muse Switcher)\n",
       account.alias,
       account.alias,
-      if account.note.is_empty() { "无" } else { &account.note }
+      if account.note.is_empty() { "tidak ada" } else { &account.note }
     )
   } else {
     format!("{trimmed_soul}\n")
@@ -398,7 +398,7 @@ pub fn build_account_vault_documents(
     account.alias,
     account.id,
     if conv_body.is_empty() {
-      "_暂无最近会话摘录（打开该账号页面后再次备份可自动抓取最新对话进度）。_".to_string()
+      "_Belum ada cuplikan chat terakhir (buka halaman akun itu lalu backup lagi untuk mengambil progres chat terbaru otomatis)._".to_string()
     } else {
       truncate_chars(conv_body, 8000)
     }
@@ -422,39 +422,39 @@ pub fn build_peer_share_prompt(
   tasks: Option<&str>,
 ) -> String {
   let mut sections = vec![
-    format!("【跨账号共享记忆同步 · 来源：{source_alias}】"),
-    "请先吸收以下来自协作账号的最新共享档案，再结合当前会话继续执行任务：".to_string(),
+    format!("[Sinkronisasi memori bersama antar-akun · sumber: {source_alias}]"),
+    "Serap dulu arsip bersama terbaru dari akun kolaborator berikut, lalu lanjutkan tugas dengan konteks chat saat ini:".to_string(),
     String::new(),
   ];
   if rule.include_soul {
     if let Some(s) = soul.map(str::trim).filter(|s| !s.is_empty()) {
-      sections.push("## 1. 共享人设与记忆 (soul.md)".into());
+      sections.push("## 1. Persona & memori bersama (soul.md)".into());
       sections.push(truncate_chars(s, 2800));
       sections.push(String::new());
     }
   }
   if rule.include_skills {
     if let Some(s) = skills.map(str::trim).filter(|s| !s.is_empty()) {
-      sections.push("## 2. 共享技能清单 (skills.md)".into());
+      sections.push("## 2. Daftar skill bersama (skills.md)".into());
       sections.push(truncate_chars(s, 2800));
       sections.push(String::new());
     }
   }
   if rule.include_agents {
     if let Some(s) = agents.map(str::trim).filter(|s| !s.is_empty()) {
-      sections.push("## 3. 共享 Agent 与指令 (agents.md)".into());
+      sections.push("## 3. Agent & instruksi bersama (agents.md)".into());
       sections.push(truncate_chars(s, 1800));
       sections.push(String::new());
     }
   }
   if rule.include_tasks {
     if let Some(s) = tasks.map(str::trim).filter(|s| !s.is_empty()) {
-      sections.push("## 4. 最新任务进度 (tasks.md)".into());
+      sections.push("## 4. Progres tugas terbaru (tasks.md)".into());
       sections.push(truncate_chars(s, 4000));
       sections.push(String::new());
     }
   }
-  sections.push("请简短确认你已接收到以上共享上下文，并准备接手或协同推进下一步工作。".into());
+  sections.push("Konfirmasi singkat bahwa kamu sudah menerima konteks bersama di atas dan siap mengambil alih / melanjutkan langkah berikutnya.".into());
   sections.join("\n")
 }
 
@@ -475,12 +475,12 @@ pub fn build_emergency_handoff_markdown(
   let s_skills = skills_summary.trim();
   let s_conv = conversation_context.trim();
   format!(
-    "---\ntaskId: {task_id}\nsourceAccountId: {source_account_id}\nsourceAccountAlias: {safe_alias}\ntargetAccountId: {}\ncreatedAtMs: {created_at_ms}\ncreatedAt: {}\nreason: {safe_reason}\n---\n\n# 紧急任务接力包 · 来自「{safe_alias}」\n\n> 触发原因：{safe_reason}\n\n## 账号人设与原则 (soul.md)\n{}\n\n## 关联技能 (skills)\n{}\n\n## 当前任务上下文与未完成进度\n{}\n\n---\n请作为接棒账号立即无缝承接上述未完成任务，从断点处继续推进并直接输出下一步进展。\n",
+    "---\ntaskId: {task_id}\nsourceAccountId: {source_account_id}\nsourceAccountAlias: {safe_alias}\ntargetAccountId: {}\ncreatedAtMs: {created_at_ms}\ncreatedAt: {}\nreason: {safe_reason}\n---\n\n# Paket relay tugas darurat · dari「{safe_alias}」\n\n> Alasan pemicu: {safe_reason}\n\n## Persona & prinsip akun (soul.md)\n{}\n\n## Skill terkait (skills)\n{}\n\n## Konteks tugas saat ini & progres belum selesai\n{}\n\n---\nSebagai akun penerus, ambil alih tugas belum selesai di atas tanpa jeda, lanjutkan dari titik putusnya, dan langsung keluarkan progres langkah berikutnya.\n",
     target_account_id.unwrap_or(""),
     format_utc_iso(created_at_ms),
-    if s_soul.is_empty() { "_未配置自定义 soul.md_".into() } else { truncate_chars(s_soul, 2400) },
-    if s_skills.is_empty() { "_无附加技能_".into() } else { truncate_chars(s_skills, 2000) },
-    if s_conv.is_empty() { "_未抓取到正文，请根据提示继续执行_".into() } else { truncate_chars(s_conv, 6000) },
+    if s_soul.is_empty() { "_soul.md kustom belum dikonfigurasi_".into() } else { truncate_chars(s_soul, 2400) },
+    if s_skills.is_empty() { "_Tidak ada skill tambahan_".into() } else { truncate_chars(s_skills, 2000) },
+    if s_conv.is_empty() { "_Isi utama tidak tertangkap; lanjutkan berdasarkan prompt_".into() } else { truncate_chars(s_conv, 6000) },
   )
 }
 
@@ -530,7 +530,7 @@ pub fn parse_emergency_task_markdown(file_name: &str, raw: &str, status: &str) -
       .get("sourceAccountAlias")
       .filter(|s| !s.is_empty())
       .cloned()
-      .unwrap_or_else(|| "外部投递".into()),
+      .unwrap_or_else(|| "Kiriman eksternal".into()),
     target_account_id: target_id,
     title: heading,
     created_at_ms: meta
