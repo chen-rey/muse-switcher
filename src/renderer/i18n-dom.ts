@@ -1,7 +1,8 @@
 import { ID_PHRASES_A } from "./i18n-id-a";
 import { ID_PHRASES_B } from "./i18n-id-b";
+import { EN_ID_PHRASES, ID_PHRASES_C } from "./i18n-id-c";
 
-const ID_PHRASES: Record<string, string> = { ...ID_PHRASES_A, ...ID_PHRASES_B };
+const ID_PHRASES: Record<string, string> = { ...ID_PHRASES_A, ...ID_PHRASES_B, ...ID_PHRASES_C };
 
 /**
  * Comprehensive English UI localization pass for Muse Switcher.
@@ -676,6 +677,93 @@ const ID_REGEX_RULES: Array<[RegExp, string]> = [
   [/^暂无可释放的后台容器$/, "Tidak ada WebView latar idle untuk dibebaskan"],
   [/^已发送「(.+)」$/, 'Terkirim "$1"'],
   [/^(\d+)\s*个账号等待确认\/批准$/, "$1 akun menunggu persetujuan"],
+  // Dynamic template strings (bi with interpolation), translated from English.
+  [/^已汇总\s*(.+?)\s*个成品素材$/, "$1 hasil media terkumpul"],
+  [/^无法确认\s*(.+?)\s*的源会话地址，为防串台未自动回传（结果已复制到剪贴板）$/, "Tidak bisa verifikasi thread asal $1 — hasil disalin ke clipboard"],
+  [/^(.+?)\s*已切换话题，为防串台未自动回传（结果已复制到剪贴板，请切回原会话粘贴）$/, "$1 sudah ganti topik — balasan disalin ke clipboard, tempel di chat asal"],
+  [/^回传给\s*(.+?)\s*失败：(.+)$/, "Gagal membalas ke $1: $2"],
+  [/^本机桥接已自动执行\s*(.+?)\s*并回传给\s*(.+)$/, "Local Bridge menjalankan $1 untuk $2"],
+  [/^本机桥接执行失败：(.*)$/, "Local Bridge gagal: $1"],
+  [/^完成\s*(\d+)\/(\d+)\s*·\s*进行中\s*(\d+)$/, "$1/$2 selesai · $3 berjalan"],
+  [/^生产线已启动：已加入\s*(\d+)\s*条任务排队派发$/, "Pipeline dimulai: $1 tugas antre"],
+  [/^生产线已完成\s*·\s*(\d+)\/(\d+)\s*·\s*点击收割$/, "Pipeline selesai · $1/$2 · Lihat"],
+  [/^生产线已暂停\s*·\s*(\d+)\/(\d+)\s*完成$/, "Pipeline dijeda · $1/$2 selesai"],
+  [/^生产线运行中\s*·\s*(\d+)\/(\d+)\s*完成（(\d+)\s*进行中）$/, "Pipeline berjalan · $1/$2 selesai ($3 aktif)"],
+  [/^生产线已停止\s*·\s*(\d+)\s*条已取消$/, "Pipeline dihentikan · $1 dibatalkan"],
+  [/^生产线结束\s*·\s*(\d+)\/(\d+)\s*完成（(\d+)\s*失败）$/, "Pipeline tuntas · $1/$2 ($3 gagal)"],
+  [/^(\d+)\s*个账号等待确认\/批准$/, "$1 akun menunggu persetujuan"],
+  [/^视频额度冷却中，剩余\s*(.+)$/, "Cooldown kuota video, sisa $1"],
+  [/^视频冷却\s*(.+)$/, "Cooldown video $1"],
+  [/^冷却\s*(\d+)$/, "Cooldown $1"],
+  [/^桌面快发与截屏直投\s*\(全局热键\s*(.+)\)$/, "Kirim Cepat & Screenshot (Hotkey Global $1)"],
+  [/^生产线\s*(\d+)\/(\d+)$/, "Pipeline $1/$2"],
+  [/^自动审批\s*(\d+)\s*次$/, "Auto-approve $1x"],
+  [/^未找到包含「(.+)」的群聊消息$/, "Tidak ada pesan cocok dengan \"$1\""],
+  [/^命中\s*(\d+)\s*\/\s*(\d+)\s*条$/, "Cocok $1 / $2"],
+  [/^一键生成高清分享长图\s*\((.+)⇧S\)$/, "Ekspor gambar panjang ($1Shift+S)"],
+  [/^(.+?)\s*等待手动授权确认，点击前往处理$/, "$1 menunggu persetujuan — klik untuk membuka"],
+  [/^待同步\s*(\d+)$/, "$1 belum sinkron"],
+  [/^已同步\s*(\d+)\s*个号$/, "Tersinkron ke $1 akun"],
+  [/^已登记\s*(\d+)\s*个账号的连接器备忘$/, "Memo konektor $1 akun"],
+  [/^占 Token 的\s*([\d.]+)%\s*·\s*(\d+)\s*个账号\s*·\s*额度增量 \+([\d.]+)%$/, "$1% token · $2 akun · Kuota +$3%"],
+  [/^占 Token 的\s*([\d.]+)%\s*·\s*(\d+)\/(\d+)\s*次精确$/, "$1% token · $2/$3 presisi"],
+  [/^当前复用 WebDAV：(.+)$/, "Memakai WebDAV: $1"],
+  [/^上次备份：(.+?)\s*·\s*上次扫描：(.+)$/, "Cadangan terakhir: $1 · Pindai terakhir: $2"],
+  [/^已备\s*(.+)$/, "Sudah $1"],
+  [/^每\s*(\d+)\s*分钟$/, "Tiap $1 menit"],
+  [/^剩余\s*([\d.]+)%$/, "Sisa $1%"],
+  [/^已收藏的共享空间（(\d+)）$/, "Shared Spaces Tersimpan ($1)"],
+  [/^最近\s*(\d+)\s*条（共\s*(\d+)\s*条）$/, "Terbaru $1 (dari $2)"],
+  [/^全部消息（(\d+)）$/, "Semua Pesan ($1)"],
+  [/^已省略更早的\s*(\d+)\s*条$/, "$1 pesan lama dilewati"],
+  [/^受 10,000px 高度上限限制省略后续\s*(\d+)\s*条$/, "$1 dilewati karena batas tinggi 10.000px"],
+  [/^实际导出\s*(\d+)\s*\/\s*(\d+)\s*条消息（(.+)），长图内已标注截断说明。$/, "Diekspor $1 dari $2 pesan ($3). Pemotongan ditandai di gambar."],
+  [/^完整包含\s*(\d+)\s*条消息（(.+)）$/, "Berisi semua $1 pesan ($2)"],
+  [/^还有\s*(\d+)\s*个账号尚未打开，打开后即可纳入扫描：$/, "$1 akun belum dibuka — buka agar ikut dipindai:"],
+  [/^已扫描\s*(\d+)\s*\/\s*(\d+)\s*个账号$/, "Dipindai $1 / $2 akun"],
+  [/^检测到\s*(\d+)\s*条定时任务$/, "$1 tugas terjadwal terdeteksi"],
+  [/^已解析\s*(\d+)\s*条$/, "$1 terurai"],
+  [/^参与生产的账号池（已登录\s*(\d+)\s*个）$/, "Pool Akun ($1 sudah login)"],
+  [/^重试失败\/取消\s*\((\d+)\)$/, "Coba Lagi ($1)"],
+  [/^任务队列\s*\((\d+)\)$/, "Antrean Tugas ($1)"],
+  [/^成品画廊\s*\((\d+)\)$/, "Galeri Hasil ($1)"],
+  [/^批量下载\s*\((\d+)\)$/, "Unduh Semua ($1)"],
+  [/^已套用「(.+)」场景模板$/, "Template \"$1\" diterapkan"],
+  [/^已采纳「(.+)」的回复为下一轮基准$/, "Balasan \"$1\" dipakai sebagai acuan ronde berikut"],
+  [/^已提取\s*(\d+)\s*条 Prompt 送入生产线$/, "$1 prompt dimuat ke Pipeline"],
+  [/^已换号为「(.+)」补发$/, "Dialihkan ke \"$1\""],
+  [/^已填入「(.+)」$/, "\"$1\" terisi"],
+  [/^已套用模板「(.+)」（指挥官模式与角色分工已就绪）$/, "Template \"$1\" diterapkan"],
+  [/^导出失败：(.+)$/, "Ekspor gagal: $1"],
+  [/^将把当前\s*(\d+)\s*条历史压缩为摘要写入「共享上下文」，并清空当前消息流以保持轻快。是否继续？$/, "Padatkan $1 pesan jadi ringkasan ke Konteks Bersama dan kosongkan feed agar tetap ringan?"],
+  [/^（(\d+)\s*个因同代理并发上限跳过）$/, " ($1 dilewati karena batas proxy sama)"],
+  [/^已预热本群\s*(\d+)\s*个账号容器(.*)$/, "$1 akun grup dihangatkan$2"],
+  [/^已从「(.+)」收录\s*(\d+)\s*项能力$/, "$2 kemampuan diimpor dari $1"],
+  [/^已收录\s*(\d+)\s*项共享能力$/, "$1 kemampuan bersama diimpor"],
+  [/^已将\s*(\d+)\s*项能力同步指令填入目标账号输入框，确认后发送即可$/, "$1 kemampuan terisi di kotak pesan akun tujuan"],
+  [/^已将「(.+)」同步指令填入目标账号输入框$/, "Prompt sinkron \"$1\" terisi di akun tujuan"],
+  [/^已设置共享目录：(.+)$/, "Folder Vault diatur: $1"],
+  [/^已更新全局快发快捷键为\s*(.+)$/, "Hotkey global diperbarui ke $1"],
+  [/^已恢复默认快捷键\s*(.+)$/, "Hotkey direset ke $1"],
+  [/^(.+?)\s*已切换话题，已取消执行本机操作以防串台，请切回原会话$/, "$1 sudah ganti topik — eksekusi tool lokal dibatalkan agar tidak bocor antar-chat"],
+  [/^已执行\s*(.+?)\s*并自动回传给\s*(.+)$/, "$1 dieksekusi & hasil dikirim ke $2"],
+  [/^执行失败（已回传错误信息）：(.*)$/, "Gagal (error dikirim ke Muse): $1"],
+  [/^已填入\s*(.+?)\s*并写入截图到剪贴板，按 ⌘\/Ctrl\+V 粘贴后发送$/, "Siap di $1 — tekan ⌘/Ctrl+V untuk tempel screenshot"],
+  [/^已投递至\s*(.+)$/, "Terkirim ke $1"],
+  [/^已触发\s*(\d+)\s*个素材下载（请到顶部下载图标或系统下载目录查看）$/, "$1 unduhan dimulai"],
+  [/^账号「(.+)」已在使用相同代理。确定要让多个账号共用同一出口吗？$/, "Akun \"$1\" sudah memakai proxy ini. Tetap berbagi jalur keluar yang sama?"],
+  [/^已将「(.+)」钉到群聊顶栏$/, "\"$1\" disematkan ke grup"],
+  [/^已完成\s*(\d+)\s*个账号容器预热$/, "$1 kontainer akun dihangatkan"],
+  [/^已保存端口\s*(\d+)$/, "Port $1 tersimpan"],
+  [/^已将「(.+)」同步到群聊室外部成员$/, "\"$1\" tersinkron ke agent Group Chat"],
+  [/^疑似假死\s*(\d+)s$/, "Macet? $1d"],
+  [/^派发中\s*(\d+)s$/, "Mengirim $1d"],
+  [/^干活中\s*(\d+)s$/, "Bekerja $1d"],
+  [/^有\s*(\d+)\s*个账号等待确认，展开侧栏查看$/, "$1 akun menunggu persetujuan, buka sidebar"],
+  [/^展开 \/ 收起侧栏\s*\((.+)\)$/, "Buka / Tutup Sidebar ($1)"],
+  [/^页面缩放：\s*(\d+)%$/, "Zoom: $1%"],
+  [/^(.+?)（点击填入，Shift\+点击直接发送）$/, "$1 (klik untuk isi, Shift+klik kirim langsung)"],
+  [/^已填入\s*(.+?)\s*到 Muse 输入框$/, "Terisi di kotak pesan Muse: $1"],
 ];
 
 export function translateZhToId(raw: string): string {
@@ -725,7 +813,7 @@ export function pickLocalizedReleaseNotes(raw: string, lang: "zh-CN" | "en-US" |
   return text;
 }
 
-const EN_TO_ID: Record<string, string> = {};
+const EN_TO_ID: Record<string, string> = { ...EN_ID_PHRASES };
 for (const [zh, en] of Object.entries(EXACT_PHRASES)) {
   const id = ID_PHRASES[zh];
   if (id && en && !(en in EN_TO_ID)) EN_TO_ID[en] = id;
