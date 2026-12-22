@@ -31,19 +31,48 @@ pub fn backup_file_path_for(settings_path: &Path) -> PathBuf {
     .join("settings.json.muse-switcher.bak")
 }
 
+fn muse_bin_in(dir: &Path) -> Option<PathBuf> {
+  // Official Windows installer drops a versioned binary
+  // (muse-bin-<version>.exe) plus a muse.cmd shim, not muse.exe.
+  let entries = fs::read_dir(dir).ok()?;
+  let mut found: Vec<PathBuf> = entries
+    .filter_map(|e| e.ok().map(|e| e.path()))
+    .filter(|p| {
+      p.file_name()
+        .and_then(|n| n.to_str())
+        .map(|n| n.starts_with("muse-bin-") && n.ends_with(".exe"))
+        .unwrap_or(false)
+    })
+    .collect();
+  found.sort();
+  found.pop()
+}
+
 pub fn detect_cli_path() -> Option<String> {
   let mut candidates: Vec<PathBuf> = Vec::new();
   if let Ok(home) = env::var("USERPROFILE").or_else(|_| env::var("HOME")) {
     let h = PathBuf::from(home);
     candidates.push(h.join(".local").join("bin").join("muse.exe"));
+    candidates.push(h.join(".local").join("bin").join("muse.cmd"));
     candidates.push(h.join(".local").join("bin").join("muse"));
     candidates.push(h.join(".muse").join("bin").join("muse.exe"));
+    candidates.push(h.join(".muse").join("bin").join("muse.cmd"));
     candidates.push(h.join(".muse").join("bin").join("muse"));
   }
   if let Ok(local_app) = env::var("LOCALAPPDATA") {
     let la = PathBuf::from(local_app);
-    candidates.push(la.join("Programs").join("muse").join("muse.exe"));
-    candidates.push(la.join("muse").join("muse.exe"));
+    let programs_muse = la.join("Programs").join("muse");
+    candidates.push(programs_muse.join("muse.exe"));
+    candidates.push(programs_muse.join("muse.cmd"));
+    if let Some(bin) = muse_bin_in(&programs_muse) {
+      candidates.push(bin);
+    }
+    let local_muse = la.join("muse");
+    candidates.push(local_muse.join("muse.exe"));
+    candidates.push(local_muse.join("muse.cmd"));
+    if let Some(bin) = muse_bin_in(&local_muse) {
+      candidates.push(bin);
+    }
   }
   if let Ok(path_env) = env::var("PATH") {
     for dir in env::split_paths(&path_env) {
@@ -429,6 +458,22 @@ pub async fn test_provider(base_url: &str, api_key: &str, auth_mode: &str) -> Mu
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  #[test]
+  fn muse_bin_in_finds_versioned_installer_binary() {
+    let dir = env::temp_dir().join(format!("muse_bin_test_{}", crate::models::now_ms()));
+    fs::create_dir_all(&dir).unwrap();
+    assert!(muse_bin_in(&dir).is_none());
+    fs::write(dir.join("muse.cmd"), "@echo off").unwrap();
+    fs::write(dir.join("muse-bin-1.5.1-R11278.1.exe"), "bin").unwrap();
+    fs::write(dir.join("other.exe"), "bin").unwrap();
+    let found = muse_bin_in(&dir).unwrap();
+    assert_eq!(
+      found.file_name().unwrap().to_str().unwrap(),
+      "muse-bin-1.5.1-R11278.1.exe"
+    );
+    let _ = fs::remove_dir_all(&dir);
+  }
 
   #[test]
   fn apply_preserves_unknown_fields_creates_backup_and_restores_official() {
