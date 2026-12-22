@@ -5005,3 +5005,60 @@ code {
     transition: none !important;
   }
 }
+
+/* ===== Fork chen-rey: calm premium UI pass (antislop) =====
+   Warm ivory / charcoal, one desaturated slate accent, softer shadows,
+   consistent radius, no bright sticker colors, no stiff grids. */
+:root {
+  --primary: #475569;
+  --primary-hover: #334155;
+  --primary-grad: linear-gradient(135deg, #475569 0%, #64748b 100%);
+  --primary-soft: rgba(71, 85, 105, 0.09);
+  --primary-soft-border: rgba(71, 85, 105, 0.22);
+  --card-active-border: rgba(71, 85, 105, 0.42);
+  --deck-active-shadow: 0 1px 2px rgba(20, 23, 31, 0.05), 0 6px 18px rgba(20, 23, 31, 0.06);
+  --card-shadow: 0 1px 2px rgba(20, 23, 31, 0.035);
+  --card-shadow-hover: 0 2px 6px rgba(20, 23, 31, 0.05), 0 10px 24px rgba(20, 23, 31, 0.05);
+  font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif;
+  letter-spacing: -0.006em;
+}
+:root[data-theme="dark"] {
+  --primary: #94a3b8;
+  --primary-hover: #cbd5e1;
+  --primary-grad: linear-gradient(135deg, #64748b 0%, #94a3b8 100%);
+  --primary-soft: rgba(148, 163, 184, 0.14);
+  --primary-soft-border: rgba(148, 163, 184, 0.3);
+  --card-active-border: rgba(148, 163, 184, 0.45);
+  --deck-active-shadow: 0 1px 2px rgba(0,0,0,0.3), 0 8px 22px rgba(0,0,0,0.28);
+}
+.acc-card, .panel-card { border-radius: 14px; }
+.btn, .input, .select, .search-input { border-radius: 10px; }
+.btn.primary { box-shadow: none; }
+:focus-visible { outline: 2px solid var(--primary-soft-border); outline-offset: 1px; }
+
+/* Issue #12: account-card actions must not steal clicks while switching.
+   Keep the whole card a stable switch target; reveal ops on hover/focus
+   (and always on the active card so they stay discoverable). */
+.acc-card .acc-ops {
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(2px);
+  transition: opacity 140ms var(--ease-out), transform 140ms var(--ease-out);
+}
+.acc-card:hover .acc-ops,
+.acc-card:focus-within .acc-ops,
+.acc-card.active .acc-ops {
+  opacity: 1;
+  pointer-events: auto;
+  transform: none;
+}
+@media (hover: none) {
+  .acc-card .acc-ops { opacity: 1; pointer-events: auto; transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

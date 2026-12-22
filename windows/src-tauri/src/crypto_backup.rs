@@ -375,6 +375,76 @@ pub fn encrypt_backup_payload(
   })
 }
 
+
+/// macOS (Swift Codable) encodes dictionaries with non-string keys as a flat
+/// alternating [key, value, key, value] array, and some maps may arrive in
+/// that shape. Normalize those fields to the object/array shapes the Windows
+/// models expect, so a Mac backup imports instead of failing with
+/// "invalid type: sequence, expected a map" (upstream issue #8).
+fn alternating_to_map(v: &Value) -> Option<Value> {
+  let arr = v.as_array()?;
+  if arr.len() % 2 != 0 { return None; }
+  let mut map = serde_json::Map::new();
+  for pair in arr.chunks(2) {
+    let key = pair[0].as_str()?;
+    map.insert(key.to_string(), pair[1].clone());
+  }
+  Some(Value::Object(map))
+}
+
+pub fn normalize_backup_value(mut root: Value) -> Value {
+  let Some(obj) = root.as_object_mut() else { return root };
+  if let Some(cookies) = obj.get("accountCookies").cloned() {
+    if let Some(map) = alternating_to_map(&cookies) {
+      obj.insert("accountCookies".into(), map);
+    }
+  }
+  if let Some(groups) = obj.get_mut("groupChats").and_then(|g| g.as_array_mut()) {
+    for g in groups.iter_mut() {
+      let Some(gobj) = g.as_object_mut() else { continue };
+      if let Some(roles) = gobj.get("memberRoles").cloned() {
+        // Object map {"muse:acc": "role"} or Swift alternating
+        // [{kind,id}, "role", ...] -> [{member:{kind,id}, role}]
+        let normalized: Option<Vec<Value>> = if let Some(map) = roles.as_object() {
+          Some(map.iter().filter_map(|(k, v)| {
+            let (kind, id) = k.split_once(':')?;
+            Some(serde_json::json!({"member":{"kind":kind,"id":id},"role":v.as_str().unwrap_or("")}))
+          }).collect())
+        } else if let Some(arr) = roles.as_array() {
+          if arr.len() % 2 == 0 && arr.iter().step_by(2).all(|k| k.is_object()) {
+            Some(arr.chunks(2).map(|pair| serde_json::json!({"member":pair[0],"role":pair[1].as_str().unwrap_or("")})).collect())
+          } else { None }
+        } else { None };
+        if let Some(list) = normalized {
+          gobj.insert("memberRoles".into(), Value::Array(list));
+        }
+      }
+    }
+  }
+  if let Some(plugins) = obj.get_mut("plugins").and_then(|g| g.as_array_mut()) {
+    for pl in plugins.iter_mut() {
+      let Some(pobj) = pl.as_object_mut() else { continue };
+      if let Some(cfg) = pobj.get("config").cloned() {
+        if let Some(map) = alternating_to_map(&cfg) {
+          pobj.insert("config".into(), map);
+        }
+      }
+      if let Some(hooks) = pobj.get_mut("webhooks").and_then(|h| h.as_array_mut()) {
+        for h in hooks.iter_mut() {
+          if let Some(hobj) = h.as_object_mut() {
+            if let Some(headers) = hobj.get("headers").cloned() {
+              if let Some(map) = alternating_to_map(&headers) {
+                hobj.insert("headers".into(), map);
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+  root
+}
+
 pub fn decrypt_backup_envelope(raw: &[u8], passphrase: &str) -> Result<BackupPayload, String> {
   let clean_pass = passphrase.trim();
   if clean_pass.len() < 4 {
@@ -421,7 +491,10 @@ pub fn decrypt_backup_envelope(raw: &[u8], passphrase: &str) -> Result<BackupPay
       }
     })
     .map_err(|_| "口令错误或备份文件已损坏".to_string())?;
-  serde_json::from_slice::<BackupPayload>(&plain).map_err(|e| format!("解密后内容解析失败: {e}"))
+  let value: Value = serde_json::from_slice(&plain)
+    .map_err(|e| format!("解密后内容解析失败: {e}"))?;
+  serde_json::from_value::<BackupPayload>(normalize_backup_value(value))
+    .map_err(|e| format!("解密后内容解析失败: {e}"))
 }
 
 /// Cloudflare's trace endpoint echoes back the address it saw the request
@@ -935,6 +1008,33 @@ mod tests {
       Some("https://muse.ai/c/abc")
     );
     assert_eq!(payload.group_chats[0].messages[0].hop_depth, 0);
+  }
+
+  #[test]
+  fn normalizes_macos_swift_dictionary_shapes() {
+    // Swift Codable: Dictionary<MemberKey,String> and [String:Value] maps
+    // can arrive as flat alternating arrays / object maps (issue #8).
+    let payload = normalize_backup_value(serde_json::json!({
+      "version": 1, "exportedAtMs": 1, "accounts": [],
+      "accountCookies": ["acc-1", []],
+      "groupChats": [{
+        "id": "g1", "name": "G", "members": [], "messages": [],
+        "memberRoles": [{"kind":"muse","id":"acc-1"}, "Arsitek"],
+        "threadBindings": []
+      }, {
+        "id": "g2", "name": "H", "members": [], "messages": [],
+        "memberRoles": {"muse:acc-2": "Reviewer"}, "threadBindings": []
+      }],
+      "externalAgents": [], "skills": [],
+      "plugins": [{"id":"p1","name":"P","version":"1","config":["enabled",true],
+        "customCss":null,"slashCommands":null,"webhooks":[{"id":"w","name":"W","url":"https://x","method":"POST","headers":["X-A","1"],"bodyTemplate":null,"insertMode":null}],
+        "bundledSkills":null}]
+    }));
+    let parsed: BackupPayload = serde_json::from_value(payload).expect("parse normalized mac payload");
+    assert_eq!(parsed.group_chats[0].member_roles[0].role, "Arsitek");
+    assert_eq!(parsed.group_chats[1].member_roles[0].member.id, "acc-2");
+    assert_eq!(parsed.plugins[0].config.get("enabled"), Some(&serde_json::json!(true)));
+    assert!(parsed.account_cookies.contains_key("acc-1"));
   }
 
   #[test]

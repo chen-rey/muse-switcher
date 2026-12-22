@@ -1,3 +1,8 @@
+import { ID_PHRASES_A } from "./i18n-id-a";
+import { ID_PHRASES_B } from "./i18n-id-b";
+
+const ID_PHRASES: Record<string, string> = { ...ID_PHRASES_A, ...ID_PHRASES_B };
+
 /**
  * Comprehensive English UI localization pass for Muse Switcher.
  * Ensures switching Language -> English translates the entire desktop shell
@@ -615,6 +620,77 @@ function localizeEmbeddedUnits(text: string): string {
   return out;
 }
 
+const ID_REGEX_RULES: Array<[RegExp, string]> = [
+  [/^当前\s*v([\d.]+)$/, "Saat ini v$1"],
+  [/^当前版本\s*v([\d.]+)$/, "Saat ini v$1"],
+  [/^最新\s*v([\d.]+)$/, "Terbaru v$1"],
+  [/^安装包约\s*(.+)$/, "Installer ~$1"],
+  [/^知识与技能\s*\((\d+)\)$/, "Pengetahuan & Skill ($1)"],
+  [/^群聊技能\s*\((\d+)\)$/, "Skill Grup ($1)"],
+  [/^配置插件[：:]\s*(.+)$/, "Konfigurasi Plugin: $1"],
+  [/^●\s*局域网服务运行中\s*\(端口\s*(\d+)\)$/, "● Relay LAN Jalan (Port $1)"],
+  [/^(\d+)\s*个账号等待确认[：:]\s*(.+)$/, "$1 akun menunggu persetujuan: $2"],
+  [/^(\d+)\s*人$/, "$1 anggota"],
+  [/^(\d+)\s*跳$/, "$1 lompatan"],
+  [/^(\d+)\s*条消息\s*·\s*(.+)$/, "$1 pesan · $2"],
+  [/^(\d+)\s*个技能已启用$/, "$1 skill aktif"],
+  [/^(\d+)\s*成员$/, "$1 anggota"],
+  [/^(\d+)\s*群聊\s*·\s*(\d+)\s*外部成员$/, "$1 grup · $2 eksternal"],
+  [/^自动选号:\s*(.+)$/, "Rute otomatis: $1"],
+  [/^当前已是最新版本\s*[（(]?\s*v?([\d.]+)\s*[）)]?$/, "Sudah versi terbaru (v$1)"],
+  [/^发现新版本\s*v?([\d.]+).*$/, "Versi baru v$1 tersedia"],
+  [/^正在更新至\s*v?([\d.]+).*$/, "Memperbarui ke v$1, aplikasi restart otomatis…"],
+  [/^已完成全部\s*(\d+)\s*个账号的额度与状态同步$/, "Kuota & status $1 akun tersinkron"],
+  [/^已清空旧会话并为「(.+)」导入\s*(\d+)\s*条 Cookie$/, 'Sesi dibersihkan, $2 cookie diimpor untuk "$1"'],
+  [/^已删除账号「(.+)」$/, 'Akun "$1" dihapus'],
+  [/^已清理「(.+)」会话数据，请重新登录$/, 'Sesi "$1" dibersihkan — login lagi'],
+  [/^已复制\s*(\d+)\s*条 Cookie[（(]([^）)]+)[）)]$/, "$1 cookie tersalin ($2)"],
+  [/^已切换至额度最充裕的「(.+)」$/, 'Pindah ke akun kuota terbanyak "$1"'],
+  [/^已保存常用指令「(.+)」$/, 'Prompt cepat "$1" tersimpan'],
+  [/^已导出\s*(\d+)\s*段对话至\s*(.+)$/, "$1 pesan diekspor ke $2"],
+  [/^已导入\s*(\d+)\s*个 SKILL\.md$/, "$1 file SKILL.md diimpor"],
+  [/^已导出\s*(.+)$/, "Diekspor $1"],
+  [/^已保存插件「(.+)」配置$/, 'Konfigurasi plugin "$1" tersimpan'],
+  [/^已安装插件「(.+)」$/, 'Plugin "$1" terpasang'],
+  [/^已导出插件「(.+)」$/, 'Plugin "$1" diekspor'],
+  [/^已卸载插件「(.+)」$/, 'Plugin "$1" dicopot'],
+  [/^已加密导出\s*(\d+)\s*个账号$/, "$1 akun diekspor terenkripsi"],
+  [/^增量导入完成[：:]新增\s*(\d+)\s*个账号、(\d+)\s*个技能$/, "Impor selesai: +$1 akun, +$2 skill"],
+  [/^正在检查更新.*$/, "Mengecek update…"],
+  [/^检查更新失败[：:]\s*(.+)$/, "Cek update gagal: $1"],
+  [/^新版本\s*v([\d.]+)$/, "Baru v$1"],
+  [/^更新中\s*(\d+)%$/, "Memperbarui $1%"],
+  [/^剩余\s*(\d+)\s*天$/, "Sisa $1 hari"],
+  [/^剩余\s*(\d+)\s*小时$/, "Sisa $1 jam"],
+  [/^(\d+)\s*天$/, "$1 hari"],
+  [/^(\d+)\s*小时$/, "$1 jam"],
+  [/^免费版\s*[·•]?\s*(\d+)%$/, "Gratis $1%"],
+  [/^专业版\s*[·•]?\s*(\d+)%$/, "Pro $1%"],
+  [/^已使用\s*(\d+)%$/, "Terpakai $1%"],
+  [/^周限额重置时间[：:]\s*(.+)$/, "Reset mingguan: $1"],
+  [/^(\d+)\s*账号\s*·\s*(\d+)\s*已预热$/, "$1 akun · $2 warm"],
+  [/^(\d+)\s*账号$/, "$1 akun"],
+  [/^正在呈现「(.+)」的独立 Muse 会话容器…$/, 'Memuat ruang Muse terisolasi untuk "$1"…'],
+  [/^「(.+)」等待确认\s*\/\s*批准$/, '"$1" menunggu persetujuan'],
+  [/^已释放\s*(\d+)\s*个后台容器内存$/, "$1 WebView latar dibebaskan"],
+  [/^暂无可释放的后台容器$/, "Tidak ada WebView latar idle untuk dibebaskan"],
+  [/^已发送「(.+)」$/, 'Terkirim "$1"'],
+  [/^(\d+)\s*个账号等待确认\/批准$/, "$1 akun menunggu persetujuan"],
+];
+
+export function translateZhToId(raw: string): string {
+  if (!raw || !/[\u4e00-\u9fff]/.test(raw)) return raw;
+  const trimmed = raw.trim();
+  if (!trimmed) return raw;
+  const exact = ID_PHRASES[trimmed];
+  if (exact) return raw.replace(trimmed, exact);
+  for (const [pattern, replacement] of ID_REGEX_RULES) {
+    if (pattern.test(trimmed)) return raw.replace(trimmed, trimmed.replace(pattern, replacement));
+  }
+  // Fall back to English rather than leaving Mandarin in the Indonesian UI.
+  return translateZhToEn(raw);
+}
+
 export function translateZhToEn(raw: string): string {
   if (!raw || !/[\u4e00-\u9fff]/.test(raw)) return raw;
   const trimmed = raw.trim();
@@ -639,7 +715,7 @@ export function translateZhToEn(raw: string): string {
 
 const SKIP_TAGS = new Set(["SCRIPT", "STYLE", "TEXTAREA", "CODE", "PRE"]);
 
-export function pickLocalizedReleaseNotes(raw: string, lang: "zh-CN" | "en-US"): string {
+export function pickLocalizedReleaseNotes(raw: string, lang: "zh-CN" | "en-US" | "id-ID"): string {
   const text = (raw || "").trim();
   if (!text) return "";
   const enMatch = text.match(/(?:^|\n)#{1,3}\s*English\s*\n([\s\S]*?)(?=\n#{1,3}\s|$)/i);
@@ -649,15 +725,30 @@ export function pickLocalizedReleaseNotes(raw: string, lang: "zh-CN" | "en-US"):
   return text;
 }
 
-export function applyEnglishDomPass(root: HTMLElement): void {
+const EN_TO_ID: Record<string, string> = {};
+for (const [zh, en] of Object.entries(EXACT_PHRASES)) {
+  const id = ID_PHRASES[zh];
+  if (id && en && !(en in EN_TO_ID)) EN_TO_ID[en] = id;
+}
+
+function translateEnToId(raw: string): string {
+  const trimmed = raw.trim();
+  const exact = EN_TO_ID[trimmed];
+  return exact ? raw.replace(trimmed, exact) : raw;
+}
+
+export function applyLocalizedDomPass(root: HTMLElement, lang: "en-US" | "id-ID"): void {
+  const translate = lang === "id-ID"
+    ? (v: string) => (/[\u4e00-\u9fff]/.test(v) ? translateZhToId(v) : translateEnToId(v))
+    : translateZhToEn;
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   let node: Node | null = walker.nextNode();
   while (node) {
     const parent = node.parentElement;
     if (parent && !SKIP_TAGS.has(parent.tagName) && !parent.closest('[data-no-i18n="1"]')) {
       const val = node.nodeValue;
-      if (val && /[\u4e00-\u9fff]/.test(val)) {
-        const next = translateZhToEn(val);
+      if (val && (/[\u4e00-\u9fff]/.test(val) || lang === "id-ID")) {
+        const next = translate(val);
         if (next !== val) node.nodeValue = next;
       }
     }
@@ -667,14 +758,19 @@ export function applyEnglishDomPass(root: HTMLElement): void {
   root.querySelectorAll<HTMLElement>("[placeholder], [title]").forEach((el) => {
     if (el.closest('[data-no-i18n="1"]')) return;
     const ph = el.getAttribute("placeholder");
-    if (ph && /[\u4e00-\u9fff]/.test(ph)) {
-      const next = translateZhToEn(ph);
+    if (ph && (/[\u4e00-\u9fff]/.test(ph) || lang === "id-ID")) {
+      const next = translate(ph);
       if (next !== ph) el.setAttribute("placeholder", next);
     }
     const title = el.getAttribute("title");
-    if (title && /[\u4e00-\u9fff]/.test(title)) {
-      const next = translateZhToEn(title);
+    if (title && (/[\u4e00-\u9fff]/.test(title) || lang === "id-ID")) {
+      const next = translate(title);
       if (next !== title) el.setAttribute("title", next);
     }
   });
+}
+
+
+export function applyEnglishDomPass(root: HTMLElement): void {
+  applyLocalizedDomPass(root, "en-US");
 }

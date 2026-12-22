@@ -147,7 +147,7 @@ import {
   type ShareCardRenderResult,
 } from "./group-share-card";
 import { loadLanguagePref, resolveLang, saveLanguagePref, t } from "./i18n";
-import { applyEnglishDomPass, pickLocalizedReleaseNotes, translateZhToEn } from "./i18n-dom";
+import { applyEnglishDomPass, applyLocalizedDomPass, pickLocalizedReleaseNotes, translateZhToEn, translateZhToId } from "./i18n-dom";
 import { BRAND_LOGO_SVG, ICO } from "./icons";
 
 const api: MuseDesktopApi = createNativeMuseApi();
@@ -333,8 +333,11 @@ function applyDynamicAvatarAccent(): void {
   img.src = src;
 }
 
-function bi(zh: string, en: string): string {
-  return resolveLang(languagePref) === "en-US" ? en : zh;
+function bi(zh: string, en: string, id?: string): string {
+  const lang = resolveLang(languagePref);
+  if (lang === "en-US") return en;
+  if (lang === "id-ID") return id ?? translateZhToId(zh);
+  return zh;
 }
 
 function saveSharedCapabilities(): void {
@@ -932,7 +935,7 @@ function esc(s: unknown): string {
 }
 
 function showToast(text: string, isError = false): void {
-  const displayText = resolveLang(languagePref) === "en-US" ? translateZhToEn(text) : text;
+  const _lang = resolveLang(languagePref); const displayText = _lang === "en-US" ? translateZhToEn(text) : _lang === "id-ID" ? translateZhToId(text) : text;
   localToast = { text: displayText, isError };
   if (toastTimer) window.clearTimeout(toastTimer);
   toastTimer = window.setTimeout(() => {
@@ -1200,7 +1203,7 @@ function refreshGroupTelemetryTimers(): void {
   const pills = document.querySelectorAll<HTMLElement>(".grp-tel-pill[data-active-since]");
   if (!pills.length) return;
   const now = Date.now();
-  const isEn = resolveLang(languagePref) === "en-US";
+  const isEn = resolveLang(languagePref) !== "zh-CN";
   pills.forEach((pill) => {
     const since = Number(pill.dataset.activeSince || 0);
     if (!since) return;
@@ -2243,7 +2246,7 @@ function renderTopBar(): string {
           </div>
         </div>
         <button class="top-icon-btn ${sec === "settings" ? "active" : ""}" data-nav="settings" data-no-drag="1" title="偏好设置与检查更新">${ICO.settings}</button>
-        <button class="top-icon-btn top-lang-btn" id="btn-toggle-lang" data-no-drag="1" data-no-i18n="1" title="${resolveLang(languagePref) === "zh-CN" ? "Switch to English" : "切换为简体中文"}">${resolveLang(languagePref) === "zh-CN" ? "EN" : "中"}</button>
+        <button class="top-icon-btn top-lang-btn" id="btn-toggle-lang" data-no-drag="1" data-no-i18n="1" title="Bahasa / Language / 语言">${resolveLang(languagePref) === "id-ID" ? "ID" : resolveLang(languagePref) === "en-US" ? "EN" : "中"}</button>
         <button class="top-icon-btn" id="btn-toggle-theme" data-no-drag="1" title="切换深浅色主题">${isDark ? ICO.sun : ICO.moon}</button>
         <div class="top-divider"></div>
         ${primaryCta}
@@ -2275,7 +2278,7 @@ function renderAccountCard(acc: MuseAccountRecord, idx: number, videoCooldowns: 
             ? "ok"
             : "warn";
   const expiry = formatRemainingExpiry(acc.cookieExpiresAtMs, acc.cookieSessionOnly);
-  const isEnUi = resolveLang(languagePref) === "en-US";
+  const isEnUi = resolveLang(languagePref) !== "zh-CN";
   const quotaHoverTip = buildQuotaHoverTooltip(acc, isEnUi);
   const initial = (acc.alias || "M").slice(0, 1).toUpperCase();
   const grad = avatarGradientFor(acc.id || acc.alias);
@@ -2495,7 +2498,7 @@ const COMMUNITY_URL_ZH = "https://museswitcher.org/zh.html#community";
 const COMMUNITY_URL_EN = "https://museswitcher.org/#community";
 
 function renderSidebarCommunityBanner(): string {
-  const isEn = resolveLang(languagePref) === "en-US";
+  const isEn = resolveLang(languagePref) !== "zh-CN";
   const siteUrl = isEn ? WEBSITE_URL_EN : WEBSITE_URL_ZH;
   const communityUrl = isEn ? COMMUNITY_URL_EN : COMMUNITY_URL_ZH;
   return `
@@ -2931,16 +2934,16 @@ function renderAccountsStage(): string {
 
 function renderGroupStage(): string {
   const g = getActiveGroup();
-  const isEn = resolveLang(languagePref) === "en-US";
+  const isEn = resolveLang(languagePref) !== "zh-CN";
   if (!g || !snapshot) {
     const tplCards = GROUP_SCENARIO_TEMPLATES.map(
       (tpl) => `
         <button class="grp-tpl-card" data-empty-tpl="${esc(tpl.id)}">
           <div class="grp-tpl-head">
-            <span class="grp-tpl-title">${esc(isEn ? tpl.nameEn : tpl.nameZh)}</span>
-            <span class="badge">${esc(isEn ? tpl.badgeEn : tpl.badgeZh)}</span>
+            <span class="grp-tpl-title">${esc(resolveLang(languagePref) === "id-ID" ? tpl.nameId : isEn ? tpl.nameEn : tpl.nameZh)}</span>
+            <span class="badge">${esc(resolveLang(languagePref) === "id-ID" ? tpl.badgeId : isEn ? tpl.badgeEn : tpl.badgeZh)}</span>
           </div>
-          <div class="grp-tpl-desc">${esc(isEn ? tpl.descEn : tpl.descZh)}</div>
+          <div class="grp-tpl-desc">${esc(resolveLang(languagePref) === "id-ID" ? tpl.descId : isEn ? tpl.descEn : tpl.descZh)}</div>
         </button>
       `
     ).join("");
@@ -3107,10 +3110,10 @@ function renderGroupStage(): string {
               (tpl) => `
                 <button class="grp-tpl-card" data-apply-live-tpl="${esc(tpl.id)}">
                   <div class="grp-tpl-head">
-                    <span class="grp-tpl-title">${esc(isEn ? tpl.nameEn : tpl.nameZh)}</span>
-                    <span class="badge">${esc(isEn ? tpl.badgeEn : tpl.badgeZh)}</span>
+                    <span class="grp-tpl-title">${esc(resolveLang(languagePref) === "id-ID" ? tpl.nameId : isEn ? tpl.nameEn : tpl.nameZh)}</span>
+                    <span class="badge">${esc(resolveLang(languagePref) === "id-ID" ? tpl.badgeId : isEn ? tpl.badgeEn : tpl.badgeZh)}</span>
                   </div>
-                  <div class="grp-tpl-desc">${esc(isEn ? tpl.descEn : tpl.descZh)}</div>
+                  <div class="grp-tpl-desc">${esc(resolveLang(languagePref) === "id-ID" ? tpl.descId : isEn ? tpl.descEn : tpl.descZh)}</div>
                 </button>
               `
             ).join("")}
@@ -5513,6 +5516,7 @@ function renderSettingsStage(): string {
                 <option value="auto" ${languagePref === "auto" ? "selected" : ""}>${t("settingsLangAuto", languagePref)}</option>
                 <option value="zh-CN" ${languagePref === "zh-CN" ? "selected" : ""}>简体中文</option>
                 <option value="en-US" ${languagePref === "en-US" ? "selected" : ""}>English</option>
+                <option value="id-ID" ${languagePref === "id-ID" ? "selected" : ""}>Bahasa Indonesia</option>
               </select>
             </div>
             <div class="toggle-row">
@@ -5969,7 +5973,7 @@ function renderModal(): string {
             <div class="field">
               <label>${bi("独立代理 / 本地 VPN 节点（选填，支持 HTTP / SOCKS5 或粘贴 ip:port:user:pass）", "Per-Account Proxy / Local VPN (optional; supports HTTP / SOCKS5 or ip:port:user:pass)")}</label>
               ${(() => {
-                const isEn = resolveLang(languagePref) === "en-US";
+                const isEn = resolveLang(languagePref) !== "zh-CN";
                 const reused: string[] = [];
                 const seen = new Set<string>(LOCAL_PROXY_PRESETS.map((p) => p.url));
                 for (const acc of snapshot.accounts) {
@@ -6019,7 +6023,7 @@ function renderModal(): string {
             <div class="field">
               <label>${bi("锁定时区（选填，建议与代理/VPN 所在地区一致）", "Lock Time Zone (optional, match your VPN/proxy region)")}</label>
               ${(() => {
-                const isEn = resolveLang(languagePref) === "en-US";
+                const isEn = resolveLang(languagePref) !== "zh-CN";
                 const curTz = (modal.timezone || "").trim();
                 const inTzPresets = COMMON_TIMEZONE_PRESETS.some((z) => z.value === curTz);
                 const selectedTz = inTzPresets ? curTz : "__custom__";
@@ -6195,7 +6199,7 @@ function renderModal(): string {
   }
 
   if (modal.kind === "group") {
-    const isEn = resolveLang(languagePref) === "en-US";
+    const isEn = resolveLang(languagePref) !== "zh-CN";
     const allCandidates: Array<{ key: MemberKey; label: string; tag: string }> = [
       ...snapshot.accounts.map((a) => ({
         key: { kind: "muse" as const, id: a.id },
@@ -6228,7 +6232,7 @@ function renderModal(): string {
                      <div class="grp-tpl-pills">
                        ${GROUP_SCENARIO_TEMPLATES.map(
                          (tpl) =>
-                           `<button class="chip ${modal!.kind === "group" && modal!.templateId === tpl.id ? "active" : ""}" data-modal-tpl="${esc(tpl.id)}">${esc(isEn ? tpl.nameEn : tpl.nameZh)}</button>`
+                           `<button class="chip ${modal!.kind === "group" && modal!.templateId === tpl.id ? "active" : ""}" data-modal-tpl="${esc(tpl.id)}">${esc(resolveLang(languagePref) === "id-ID" ? tpl.nameId : isEn ? tpl.nameEn : tpl.nameZh)}</button>`
                        ).join("")}
                      </div>
                      ${
@@ -7196,7 +7200,7 @@ function renderModal(): string {
 
   if (modal.kind === "whats_new") {
     const rel = getWhatsNewForVersion(modal.version) || getLatestWhatsNew();
-    const isEn = resolveLang(languagePref) === "en-US";
+    const isEn = resolveLang(languagePref) !== "zh-CN";
     const total = Math.max(1, rel.items.length);
     const idx = Math.max(0, Math.min(total - 1, modal.stepIndex ?? 0));
     const item = rel.items[idx];
@@ -7504,8 +7508,8 @@ function render(): void {
         existingFeed.scrollHeight - existingFeed.scrollTop - existingFeed.clientHeight < 96;
       const prevFeedTop = existingFeed.scrollTop;
       existingFeed.innerHTML = nextFeedHtml;
-      if (resolvedLang === "en-US") {
-        applyEnglishDomPass(existingFeed);
+      if (resolvedLang === "en-US" || resolvedLang === "id-ID") {
+        applyLocalizedDomPass(existingFeed, resolvedLang);
       }
       bindGroupFeedEvents();
       if (wasNearBottom) existingFeed.scrollTop = existingFeed.scrollHeight;
@@ -7556,8 +7560,8 @@ function render(): void {
   lastRenderedGroupShellNoFeed = hasFeedMarkers ? nextShellNoFeed : "";
   root.innerHTML = nextHtml;
   modalNeedsAnim = false;
-  if (resolvedLang === "en-US") {
-    applyEnglishDomPass(root);
+  if (resolvedLang === "en-US" || resolvedLang === "id-ID") {
+    applyLocalizedDomPass(root, resolvedLang);
   }
 
   bindEvents();
@@ -7614,7 +7618,7 @@ function openAddAccountModal(): Promise<void> {
 }
 
 function openCreateGroupModal(template?: GroupScenarioTemplate): Promise<void> {
-  const isEn = resolveLang(languagePref) === "en-US";
+  const isEn = resolveLang(languagePref) !== "zh-CN";
   const defaultMembers: MemberKey[] = [
     ...(snapshot?.accounts.slice(0, 3).map((a) => ({ kind: "muse" as const, id: a.id })) || []),
     ...(snapshot?.externalAgents.slice(0, 2).map((e) => ({
@@ -7624,18 +7628,18 @@ function openCreateGroupModal(template?: GroupScenarioTemplate): Promise<void> {
   ].slice(0, template ? 3 : 2);
   const initialRoles: Record<string, string> = {};
   if (template) {
-    for (const r of applyGroupTemplateToMembers(template, defaultMembers)) {
+    for (const r of applyGroupTemplateToMembers(template, defaultMembers, resolveLang(languagePref))) {
       initialRoles[memberId(r.member)] = r.role;
     }
   }
   return openModal({
     kind: "group",
     editingId: null,
-    name: template ? (isEn ? template.nameEn : template.nameZh) : "",
+    name: template ? (resolveLang(languagePref) === "id-ID" ? template.nameId : isEn ? template.nameEn : template.nameZh) : "",
     members: defaultMembers,
     templateId: template?.id || null,
     workflowMode: template?.workflowMode || "commander",
-    sharedContext: template?.sharedContext,
+    sharedContext: resolveLang(languagePref) === "id-ID" ? template?.sharedContextId : template?.sharedContext,
     memberRoles: initialRoles,
     rolesDirty: false,
   });
@@ -7731,9 +7735,9 @@ function bindGroupFeedEvents(): void {
         await api.updateGroupWorkflow(g.id, tpl.workflowMode, 2);
         await api.updateGroupKnowledge({
           groupId: g.id,
-          sharedContext: tpl.sharedContext,
+          sharedContext: resolveLang(languagePref) === "id-ID" ? tpl.sharedContextId : tpl.sharedContext,
           sharedSkills: g.sharedSkills,
-          memberRoles: applyGroupTemplateToMembers(tpl, g.members),
+          memberRoles: applyGroupTemplateToMembers(tpl, g.members, resolveLang(languagePref)),
         });
         showToast(bi(`已套用「${tpl.nameZh}」场景模板`, `Applied "${tpl.nameEn}" template`));
       });
@@ -8040,7 +8044,7 @@ function bindEvents(): void {
   });
 
   document.getElementById("btn-toggle-lang")?.addEventListener("click", () => {
-    const next: LanguageMode = resolveLang(languagePref) === "zh-CN" ? "en-US" : "zh-CN";
+    const cur = resolveLang(languagePref); const next: LanguageMode = cur === "id-ID" ? "en-US" : cur === "en-US" ? "zh-CN" : "id-ID";
     languagePref = next;
     saveLanguagePref(next);
     render();
@@ -8754,9 +8758,9 @@ function bindEvents(): void {
         await api.updateGroupWorkflow(g.id, tpl.workflowMode, g.maxRelayHops || 2);
         await api.updateGroupKnowledge({
           groupId: g.id,
-          sharedContext: tpl.sharedContext,
+          sharedContext: resolveLang(languagePref) === "id-ID" ? tpl.sharedContextId : tpl.sharedContext,
           sharedSkills: g.sharedSkills,
-          memberRoles: applyGroupTemplateToMembers(tpl, g.members),
+          memberRoles: applyGroupTemplateToMembers(tpl, g.members, resolveLang(languagePref)),
         });
       }, bi(`已套用模板「${tpl.nameZh}」（指挥官模式与角色分工已就绪）`, `Applied "${tpl.nameEn}" template`));
     };
@@ -10868,7 +10872,7 @@ function bindEvents(): void {
       el.onclick = () => {
         const tpl = GROUP_SCENARIO_TEMPLATES.find((t) => t.id === el.dataset.modalTpl);
         if (!tpl) return;
-        const isEn = resolveLang(languagePref) === "en-US";
+        const isEn = resolveLang(languagePref) !== "zh-CN";
         syncNameDraft();
         m.members = syncOrderedMembers();
         if (m.templateId === tpl.id) {
@@ -10926,7 +10930,7 @@ function bindEvents(): void {
               await api.updateGroupWorkflow(newId, tpl.workflowMode, 2);
               await api.updateGroupKnowledge({
                 groupId: newId,
-                sharedContext: tpl.sharedContext,
+                sharedContext: resolveLang(languagePref) === "id-ID" ? tpl.sharedContextId : tpl.sharedContext,
                 sharedSkills: [],
                 memberRoles:
                   customRoles.length > 0 || m.rolesDirty
