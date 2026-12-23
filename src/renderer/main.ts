@@ -284,6 +284,8 @@ let lastRenderedGroupFeedHtml = "";
 let lastRenderedGroupShellNoFeed = "";
 let isImeComposing = false;
 let pendingRenderAfterIme = false;
+let snapshotRenderTimer: number | null = null;
+let lastSnapshotRenderAt = 0;
 
 function applyDynamicAvatarAccent(): void {
   const root = document.documentElement;
@@ -8487,9 +8489,9 @@ function bindEvents(): void {
 
   document.querySelectorAll<HTMLElement>("[data-select-account]").forEach((el) => {
     const accId = el.dataset.selectAccount!;
-    el.onclick = () => {
-      void runAction(() => api.selectAccount(accId));
-    };
+    // Click selection is delegated once in setupNativeWindowInteractions().
+    // Per-card handlers are lost when a background snapshot re-renders the
+    // sidebar between mousedown and mouseup while an account is working.
     el.addEventListener("contextmenu", (e) => {
       if (!snapshot || accId === snapshot.activeAccountId || snapshot.accounts.length < 2) return;
       e.preventDefault();
@@ -11689,6 +11691,20 @@ function setupNativeWindowInteractions(): void {
     void api.startWindowDrag();
   });
 
+  // Account selection must survive sidebar re-renders. Delegating to document
+  // means a click still lands even if the card node was replaced mid-click by
+  // a background snapshot (quota/bot-state) while another account is working.
+  document.addEventListener("click", (e) => {
+    if (appLocked || modal) return;
+    const el = e.target instanceof HTMLElement ? e.target : null;
+    const card = el?.closest<HTMLElement>("[data-select-account]");
+    if (!card) return;
+    if (el?.closest("button, a, input, select, textarea, [data-stop-prop]")) return;
+    const accId = card.dataset.selectAccount;
+    if (!accId || accId === snapshot?.activeAccountId) return;
+    void runAction(() => api.selectAccount(accId));
+  });
+
   document.addEventListener("dblclick", (e) => {
     const el = e.target instanceof HTMLElement ? e.target : null;
     if (!el?.closest("[data-window-drag]")) return;
@@ -11961,8 +11977,30 @@ async function init(): Promise<void> {
         return;
       }
     }
-    render();
-    maybeAutoPromptUpdate(next);
+    // Coalesce background snapshot renders. While an account is working,
+    // quota/bot-state snapshots can arrive in bursts; rebuilding the whole
+    // shell (plus the locale DOM pass) for each one starves input and makes
+    // account clicks feel dead. Render at most ~4x/sec, always with the
+    // latest snapshot, and never delay a switch of the active account.
+    const accountSwitched = prevActiveId !== next.activeAccountId;
+    const now = Date.now();
+    const elapsed = now - lastSnapshotRenderAt;
+    if (accountSwitched || elapsed >= 250) {
+      if (snapshotRenderTimer !== null) {
+        window.clearTimeout(snapshotRenderTimer);
+        snapshotRenderTimer = null;
+      }
+      lastSnapshotRenderAt = now;
+      render();
+      maybeAutoPromptUpdate(next);
+    } else if (snapshotRenderTimer === null) {
+      snapshotRenderTimer = window.setTimeout(() => {
+        snapshotRenderTimer = null;
+        lastSnapshotRenderAt = Date.now();
+        render();
+        if (snapshot) maybeAutoPromptUpdate(snapshot);
+      }, 250 - elapsed);
+    }
   });
   snapshot = await api.getSnapshot();
   document.documentElement.dataset.platform = snapshot.platform || "darwin";

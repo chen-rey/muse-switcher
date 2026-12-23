@@ -563,6 +563,17 @@ impl AppManager {
     (left_w, top_inset, w, h)
   }
 
+  fn account_is_working_locked(st: &InnerState, account_id: &str) -> bool {
+    // busy_members only covers group dispatch; a directly-chatting account
+    // reports through account_bot_states instead. Both must be treated as
+    // working so switching accounts never hides, suspends, or evicts it.
+    st.busy_members.contains(&format!("muse:{account_id}"))
+      || matches!(
+        st.account_bot_states.get(account_id).map(String::as_str),
+        Some("working") | Some("needs_auth")
+      )
+  }
+
   fn apply_layout_locked(app: &AppHandle, st: &mut InnerState) {
     let (win_w, win_h) = app
       .get_window("main")
@@ -633,7 +644,7 @@ impl AppManager {
         }
       } else {
         entry.is_foreground = false;
-        let is_group_working = st.busy_members.contains(&format!("muse:{acc_id}"));
+        let is_group_working = Self::account_is_working_locked(st, acc_id);
         if is_group_working {
           // Keep WebView2 visible offscreen at full stage dimensions so Chromium
           // does not throttle React rendering, timers, or DOM events for background
@@ -896,7 +907,7 @@ impl AppManager {
         .filter(|id| {
           id != target_id
             && st.active_account_id.as_deref() != Some(id.as_str())
-            && !st.busy_members.contains(&format!("muse:{id}"))
+            && !Self::account_is_working_locked(st, id)
         })
         .min_by_key(|id| st.warm_pool.get(id).map(|e| e.last_used_ms).unwrap_or(0));
       let Some(vid) = victim else { break };
@@ -940,7 +951,7 @@ impl AppManager {
             k.as_str() != account_id
               && st.active_account_id.as_deref() != Some(k.as_str())
               && st.split_secondary_account_id.as_deref() != Some(k.as_str())
-              && !st.busy_members.contains(&format!("muse:{k}"))
+              && !Self::account_is_working_locked(st, k)
           })
           .min_by_key(|(_, e)| e.last_used_ms)
           .map(|(k, _)| k.clone());
