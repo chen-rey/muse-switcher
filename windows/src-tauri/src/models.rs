@@ -693,6 +693,8 @@ pub struct WindowBounds {
 pub struct AppSettings {
   #[serde(default = "default_system")]
   pub theme: String,
+  #[serde(default = "default_language")]
+  pub language: String,
   #[serde(default = "default_true")]
   pub minimize_to_tray: bool,
   #[serde(default = "default_shortcut")]
@@ -734,6 +736,10 @@ pub struct AppSettings {
 fn default_system() -> String {
   "system".to_string()
 }
+fn default_language() -> String {
+  // Fork chen-rey: Bahasa Indonesia is the default UI language.
+  "id-ID".to_string()
+}
 fn default_shortcut() -> String {
   "CommandOrControl+Shift+M".to_string()
 }
@@ -751,6 +757,7 @@ impl Default for AppSettings {
   fn default() -> Self {
     Self {
       theme: default_system(),
+      language: default_language(),
       minimize_to_tray: true,
       global_shortcut: default_shortcut(),
       quick_send_hotkey: default_quick_send_hotkey(),

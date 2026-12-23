@@ -1,7 +1,7 @@
 > [!NOTE]
 > **Fork oleh chen-rey** — proyek asli dibuat oleh **[lucaisgrowing](https://github.com/lucaisgrowing)** ([lucaisgrowing/muse-switcher](https://github.com/lucaisgrowing/muse-switcher)), lisensi **MIT** tetap utuh. Semua fitur upstream adalah karya developer aslinya; fork ini tidak mengklaimnya.
 >
-> **Beda fork ini:** antarmuka **Bahasa Indonesia** sebagai default (Inggris/Mandarin tetap bisa dipilih), UI lebih tenang/simple premium, skill/preset bawaan berbahasa Indonesia, default aman (auto-approve mati, proxy Muse Code mati/Direct Mode, relay/vault/plugin komunitas mati), dan perbaikan isu Windows #8 (impor backup macOS) serta #12 (tombol kartu akun tidak mencuri klik). Detail penilaian isu: [docs/fork-issues-id.md](./docs/fork-issues-id.md).
+> **Beda fork ini:** antarmuka **Bahasa Indonesia** sebagai default (Inggris/Korea/Mandarin tetap bisa dipilih), berbasis upstream **v1.9.7**, UI lebih tenang/simple premium, skill/preset bawaan berbahasa Indonesia, default aman (auto-approve mati, proxy Muse Code mati/Direct Mode, relay/vault/plugin komunitas mati), dan perbaikan isu Windows #8 (impor backup macOS) serta #12 (tombol kartu akun tidak mencuri klik). Detail penilaian isu: [docs/fork-issues-id.md](./docs/fork-issues-id.md).
 
 <div align="center">
 

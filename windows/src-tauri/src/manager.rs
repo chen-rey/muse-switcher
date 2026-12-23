@@ -28,6 +28,7 @@ use crate::muse_scripts;
 use crate::proxy_relay::{parse_authenticated_upstream, ProxyRelay};
 use crate::relay_vault;
 use crate::updater::{download_and_launch_windows_installer, fetch_latest_github_release};
+use tauri_plugin_notification::NotificationExt;
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs;
@@ -92,6 +93,7 @@ struct InnerState {
   account_errors: HashMap<String, String>,
   account_bot_states: HashMap<String, String>,
   account_auto_approve_counts: HashMap<String, u32>,
+  last_notified_at_ms: HashMap<String, i64>,
   syncing_account_ids: HashSet<String>,
   typed_email_hints: HashMap<String, String>,
   busy_members: HashSet<String>,
@@ -248,6 +250,7 @@ impl AppManager {
         account_errors: HashMap::new(),
         account_bot_states: HashMap::new(),
         account_auto_approve_counts: HashMap::new(),
+        last_notified_at_ms: HashMap::new(),
         syncing_account_ids: HashSet::new(),
         typed_email_hints: HashMap::new(),
         busy_members: HashSet::new(),
@@ -966,6 +969,7 @@ impl AppManager {
       label.clone(),
       tauri::WebviewUrl::External(url),
     )
+    .disable_drag_drop_handler()
     .data_directory(profile_dir)
     .focused(foreground)
     .additional_browser_args("--disable-popup-blocking --disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection")
@@ -1347,9 +1351,17 @@ impl AppManager {
         .get("botStatus")
         .and_then(|v| v.as_str())
         .unwrap_or("idle");
-      if st.account_bot_states.get(account_id).map(String::as_str) != Some(bot_status) {
+      let prev_bot_status = st.account_bot_states.get(account_id).cloned().unwrap_or_else(|| "idle".into());
+      if prev_bot_status != bot_status {
+        let alias = st.store.accounts[idx].alias.clone();
         st.account_bot_states.insert(account_id.into(), bot_status.into());
         changed = true;
+        if let Some((n_title, n_body)) = Self::prepare_bot_transition_notification_locked(app, &mut st, account_id, &alias, &prev_bot_status, bot_status) {
+          let app_n = app.clone();
+          tauri::async_runtime::spawn_blocking(move || {
+            let _ = app_n.notification().builder().title(&n_title).body(&n_body).show();
+          });
+        }
       }
       if let Some(cnt) = obj.get("autoApproveCount").and_then(|v| v.as_u64()).map(|n| n as u32) {
         if st.account_auto_approve_counts.get(account_id).copied() != Some(cnt) {
@@ -1486,12 +1498,24 @@ impl AppManager {
       return;
     };
     let valid_status = matches!(status_owned.as_str(), "idle" | "working" | "needs_auth");
-    let changed = {
+    let (changed, pending_toast) = {
       let mut st = self.inner.lock().await;
       let mut c = false;
-      if valid_status && st.account_bot_states.get(account_id).map(String::as_str) != Some(status_owned.as_str()) {
-        st.account_bot_states.insert(account_id.into(), status_owned);
-        c = true;
+      let mut toast: Option<(String, String)> = None;
+      if valid_status {
+        let prev_status = st.account_bot_states.get(account_id).cloned().unwrap_or_else(|| "idle".into());
+        if prev_status != status_owned {
+          let alias = st
+            .store
+            .accounts
+            .iter()
+            .find(|a| a.id == account_id)
+            .map(|a| a.alias.clone())
+            .unwrap_or_else(|| account_id.to_string());
+          st.account_bot_states.insert(account_id.into(), status_owned.clone());
+          c = true;
+          toast = Self::prepare_bot_transition_notification_locked(app, &mut st, account_id, &alias, &prev_status, &status_owned);
+        }
       }
       if let Some(cnt) = cnt_opt {
         if st.account_auto_approve_counts.get(account_id).copied() != Some(cnt) {
@@ -1499,11 +1523,98 @@ impl AppManager {
           c = true;
         }
       }
-      c
+      (c, toast)
     };
+    if let Some((n_title, n_body)) = pending_toast {
+      let app_n = app.clone();
+      tauri::async_runtime::spawn_blocking(move || {
+        let _ = app_n.notification().builder().title(&n_title).body(&n_body).show();
+      });
+    }
     if changed {
       self.emit_snapshot(app).await;
     }
+  }
+
+  fn prepare_bot_transition_notification_locked(
+    app: &AppHandle,
+    st: &mut InnerState,
+    account_id: &str,
+    alias: &str,
+    prev: &str,
+    next: &str,
+  ) -> Option<(String, String)> {
+    if !st.store.settings.desktop_notifications {
+      return None;
+    }
+    let is_completion = prev == "working" && next == "idle";
+    let is_auth = prev != "needs_auth" && next == "needs_auth";
+    if !is_completion && !is_auth {
+      return None;
+    }
+    let is_fg_account = st.active_section == "accounts"
+      && (st.active_account_id.as_deref() == Some(account_id)
+        || st.split_secondary_account_id.as_deref() == Some(account_id));
+    let window_hidden_or_unfocused = app
+      .get_window("main")
+      .map(|w| {
+        !w.is_visible().unwrap_or(false)
+          || w.is_minimized().unwrap_or(false)
+          || !w.is_focused().unwrap_or(false)
+      })
+      .unwrap_or(true);
+    if is_fg_account && !window_hidden_or_unfocused {
+      return None;
+    }
+    let now = now_ms();
+    let throttle_key = format!("{account_id}:{next}");
+    if let Some(&last_ts) = st.last_notified_at_ms.get(&throttle_key) {
+      if now - last_ts < 15_000 {
+        return None;
+      }
+    }
+    st.last_notified_at_ms.insert(throttle_key, now);
+    let lang = st.store.settings.language.as_str();
+    let (title, body) = if is_auth {
+      match lang {
+        "en-US" => (
+          "Muse is waiting for approval".to_string(),
+          format!("{alias} needs you to confirm on the page"),
+        ),
+        "ko-KR" => (
+          "Muse가 승인을 기다리고 있습니다".to_string(),
+          format!("{alias} 페이지에서 확인이 필요합니다"),
+        ),
+        "zh-CN" => (
+          "Muse 等待授权确认".to_string(),
+          format!("{alias} 需要你前往页面点击确认"),
+        ),
+        _ => (
+          "Muse menunggu persetujuan".to_string(),
+          format!("{alias} perlu kamu konfirmasi di halaman"),
+        ),
+      }
+    } else {
+      match lang {
+        "en-US" => (
+          "Muse task completed".to_string(),
+          format!("{alias} finished the current reply"),
+        ),
+        "ko-KR" => (
+          "Muse 작업이 완료되었습니다".to_string(),
+          format!("{alias} 현재 답변을 완료했습니다"),
+        ),
+        "zh-CN" => (
+          "Muse 任务已完成".to_string(),
+          format!("{alias} 已完成当前回复"),
+        ),
+        _ => (
+          "Tugas Muse selesai".to_string(),
+          format!("{alias} selesai membalas"),
+        ),
+      }
+    };
+    Some((title, body))
   }
 
   pub async fn configure_mcp_gateway(self: &Arc<Self>, app: &AppHandle) {
@@ -1892,6 +2003,39 @@ impl AppManager {
           let _ = self.emit_snapshot(app).await;
         }
         Ok(json!({ "freed": freed, "warmCount": warm_count }))
+      }
+
+      "sendTestNotification" => {
+        let lang = {
+          let st = self.inner.lock().await;
+          st.store.settings.language.clone()
+        };
+        let (title, body, err_prefix) = match lang.as_str() {
+          "en-US" => (
+            "Muse Switcher test notification",
+            "Windows desktop notifications are working. Background completions and approval requests will appear here.",
+            "Failed to send desktop notification",
+          ),
+          "ko-KR" => (
+            "Muse Switcher 테스트 알림",
+            "Windows 데스크톱 알림이 정상 작동합니다. 백그라운드 완료와 승인 요청이 여기에 표시됩니다.",
+            "데스크톱 알림 전송 실패",
+          ),
+          "zh-CN" => (
+            "Muse Switcher 测试通知",
+            "Windows 系统桌面通知已正常工作，后台任务完成或等待授权时会在这里提醒你。",
+            "系统通知发送失败",
+          ),
+          _ => (
+            "Notifikasi tes Muse Switcher",
+            "Notifikasi desktop Windows berfungsi. Tugas background selesai dan permintaan persetujuan akan muncul di sini.",
+            "Gagal mengirim notifikasi desktop",
+          ),
+        };
+        match app.notification().builder().title(title).body(body).show() {
+          Ok(_) => Ok(json!({ "ok": true })),
+          Err(e) => Ok(json!({ "ok": false, "error": format!("{err_prefix}: {e}") })),
+        }
       }
 
       "scanScheduledTasks" => {
@@ -4388,6 +4532,11 @@ impl AppManager {
           if let Some(dn) = arg0.get("desktopNotifications").and_then(|v| v.as_bool()) {
             st.store.settings.desktop_notifications = dn;
           }
+          if let Some(lang) = arg0.get("language").and_then(|v| v.as_str()) {
+            if matches!(lang, "zh-CN" | "en-US" | "id-ID" | "ko-KR") {
+              st.store.settings.language = lang.to_string();
+            }
+          }
           if let Some(iv) = arg0.get("silentSyncIntervalMins").and_then(|v| v.as_i64()) {
             st.store.settings.silent_sync_interval_mins = iv.clamp(0, 120) as i32;
           }
@@ -6676,6 +6825,7 @@ impl AppManager {
     let mut bound_locked_or_sampled = false;
     let mut mismatch_since: Option<std::time::Instant> = None;
     let mut return_attempts: u32 = 0;
+    let mut last_return_attempt_at: Option<std::time::Instant> = None;
     let mut navigate_recovery_done = false;
     let mut send_retries: u32 = 0;
     let mut sending_stall_reconcile_done = false;
@@ -6799,10 +6949,16 @@ impl AppManager {
         );
         match action {
           "return" => {
-            if let Some(ref bu) = bound_thread_url {
-              return_attempts += 1;
-              let ret_js = muse_scripts::build_group_return_to_thread_js(bu);
-              let _ = Self::eval_json(&wv, &ret_js).await;
+            let cooldown_ok = last_return_attempt_at
+              .map(|t| t.elapsed().as_millis() >= 5_000)
+              .unwrap_or(true);
+            if cooldown_ok {
+              if let Some(ref bu) = bound_thread_url {
+                return_attempts += 1;
+                last_return_attempt_at = Some(std::time::Instant::now());
+                let ret_js = muse_scripts::build_group_return_to_thread_js(bu);
+                let _ = Self::eval_json(&wv, &ret_js).await;
+              }
             }
           }
           "navigate_recover" => {
@@ -8840,12 +8996,21 @@ impl AppManager {
           .get("triggerDownload")
           .and_then(|v| v.as_bool())
           .unwrap_or(true);
+        let prefer_original = arguments
+          .get("preferOriginal")
+          .and_then(|v| v.as_bool())
+          .unwrap_or(true);
+        let wait_seconds = arguments
+          .get("waitSeconds")
+          .and_then(|v| v.as_i64())
+          .map(|n| n.clamp(1, 30) as u64)
+          .unwrap_or(12);
         let max_items = arguments
           .get("maxItems")
           .and_then(|v| v.as_i64())
           .map(|n| n.clamp(1, 8) as usize)
           .unwrap_or(4);
-        let (target_id, label_opt) = {
+        let (target_id, label_opt, before_download_ids) = {
           let st = self.inner.lock().await;
           let tid = if requested_id.is_empty() {
             st.active_account_id.clone().unwrap_or_default()
@@ -8853,11 +9018,13 @@ impl AppManager {
             requested_id
           };
           let lbl = st.warm_pool.get(&tid).map(|e| e.webview_label.clone());
-          (tid, lbl)
+          let before_ids: HashSet<String> = st.downloads.iter().map(|d| d.id.clone()).collect();
+          (tid, lbl, before_ids)
         };
         let Some(wv) = label_opt.and_then(|l| app.get_webview(&l)) else {
           return json!({ "ok": false, "error": "Account container is not warm" });
         };
+        let started_at_ms = now_ms();
         let val = Self::eval_json(&wv, muse_scripts::RELAY_READ_CHAT_JS)
           .await
           .unwrap_or(Value::Null);
@@ -8909,8 +9076,74 @@ impl AppManager {
             }
           }
         }
+        let mut native_triggered_count: usize = 0;
+        let mut native_actions: Vec<Value> = Vec::new();
+        let mut detected_card_count: usize = 0;
+        if trigger_download && prefer_original {
+          for card_idx in 0..max_items {
+            let open_js = muse_scripts::build_mcp_media_card_action_js(card_idx, "open_or_direct");
+            let open_val = Self::eval_json(&wv, &open_js).await.unwrap_or(Value::Null);
+            if let Some(tc) = open_val.get("totalCards").and_then(|v| v.as_u64()) {
+              detected_card_count = tc as usize;
+            }
+            if open_val.get("hasCard").and_then(|v| v.as_bool()) != Some(true) {
+              break;
+            }
+            let kind = open_val
+              .get("kind")
+              .and_then(|v| v.as_str())
+              .unwrap_or("image")
+              .to_string();
+            if let Some(v_src) = open_val.get("videoSrc").and_then(|v| v.as_str()).filter(|s| !s.is_empty()) {
+              if Self::is_safe_media_download_url(v_src) {
+                let already = videos.iter().any(|v| {
+                  v.get("url").or_else(|| v.get("src")).and_then(|x| x.as_str()) == Some(v_src)
+                });
+                if !already && videos.len() < max_items {
+                  videos.push(json!({ "url": v_src, "kind": "video" }));
+                }
+                if !candidates.iter().any(|x| x == v_src) {
+                  candidates.push(v_src.to_string());
+                }
+              }
+            }
+            if let Some(i_src) = open_val.get("imageSrc").and_then(|v| v.as_str()).filter(|s| !s.is_empty()) {
+              if Self::is_safe_media_download_url(i_src) {
+                if !images.iter().any(|x| x == i_src) && images.len() < max_items {
+                  images.push(i_src.to_string());
+                }
+                if !candidates.iter().any(|x| x == i_src) {
+                  candidates.push(i_src.to_string());
+                }
+              }
+            }
+            if open_val.get("directClicked").and_then(|v| v.as_bool()) == Some(true) {
+              native_triggered_count += 1;
+              native_actions.push(json!({
+                "cardIndex": card_idx,
+                "kind": kind,
+                "method": "direct_save_button"
+              }));
+              tokio::time::sleep(Duration::from_millis(250)).await;
+            } else if open_val.get("menuOpened").and_then(|v| v.as_bool()) == Some(true) {
+              tokio::time::sleep(Duration::from_millis(320)).await;
+              let save_js = muse_scripts::build_mcp_media_card_action_js(card_idx, "click_menu_save");
+              let save_val = Self::eval_json(&wv, &save_js).await.unwrap_or(Value::Null);
+              if save_val.get("clicked").and_then(|v| v.as_bool()) == Some(true) {
+                native_triggered_count += 1;
+                native_actions.push(json!({
+                  "cardIndex": card_idx,
+                  "kind": kind,
+                  "method": "more_options_save",
+                  "label": save_val.get("label").and_then(|v| v.as_str()).unwrap_or("")
+                }));
+                tokio::time::sleep(Duration::from_millis(250)).await;
+              }
+            }
+          }
+        }
         let mut triggered_urls: Vec<String> = Vec::new();
-        if trigger_download {
+        if trigger_download && native_triggered_count == 0 {
           for (idx, media_url) in candidates.iter().take(max_items).enumerate() {
             let ext = Self::infer_media_extension(media_url);
             let url_json = serde_json::to_string(&media_url).unwrap_or_else(|_| "\"\"".into());
@@ -8942,12 +9175,78 @@ impl AppManager {
             }
           }
         }
+        let expected_downloads = native_triggered_count + triggered_urls.len();
+        let mut saved_files: Vec<Value> = Vec::new();
+        if trigger_download && expected_downloads > 0 {
+          let deadline = std::time::Instant::now() + Duration::from_secs(wait_seconds);
+          let no_start_cutoff = std::time::Instant::now() + Duration::from_millis(3500);
+          let mut last_count: usize = 0;
+          let mut last_arrival = std::time::Instant::now();
+          while std::time::Instant::now() < deadline {
+            tokio::time::sleep(Duration::from_millis(350)).await;
+            let (fresh_count, any_downloading) = {
+              let st = self.inner.lock().await;
+              let fresh: Vec<&DownloadItemRecord> = st
+                .downloads
+                .iter()
+                .filter(|d| !before_download_ids.contains(&d.id))
+                .collect();
+              (
+                fresh.len(),
+                fresh.iter().any(|d| d.status == "downloading"),
+              )
+            };
+            if fresh_count > last_count {
+              last_count = fresh_count;
+              last_arrival = std::time::Instant::now();
+            }
+            if fresh_count >= expected_downloads && !any_downloading {
+              tokio::time::sleep(Duration::from_millis(250)).await;
+              break;
+            }
+            if fresh_count > 0 && !any_downloading && last_arrival.elapsed() >= Duration::from_millis(2200) {
+              break;
+            }
+            if fresh_count == 0 && std::time::Instant::now() >= no_start_cutoff {
+              break;
+            }
+          }
+          let st = self.inner.lock().await;
+          let _ = started_at_ms;
+          saved_files = st
+            .downloads
+            .iter()
+            .filter(|d| !before_download_ids.contains(&d.id))
+            .map(|d| {
+              json!({
+                "id": d.id,
+                "fileName": d.filename,
+                "savedPath": d.path,
+                "receivedBytes": d.received_bytes,
+                "totalBytes": d.total_bytes,
+                "status": d.status
+              })
+            })
+            .collect();
+        }
+        let mode = if !trigger_download {
+          "inspect_only"
+        } else if native_triggered_count > 0 {
+          "native_save_menu"
+        } else {
+          "direct_url_fallback"
+        };
         json!({
           "ok": true,
           "accountId": target_id,
+          "mode": mode,
+          "detectedCardCount": detected_card_count,
+          "nativeTriggeredCount": native_triggered_count,
+          "nativeActions": native_actions,
+          "savedFiles": saved_files,
           "images": images,
           "videos": videos,
-          "triggeredCount": triggered_urls.len(),
+          "triggeredCount": native_triggered_count + triggered_urls.len(),
           "downloadedUrls": triggered_urls
         })
       }
