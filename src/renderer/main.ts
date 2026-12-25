@@ -75,6 +75,7 @@ import {
   formatVideoCooldownRemaining,
   isGenericNewThreadUrl,
   isVideoCooldownActive,
+  MIN_AVAILABLE_QUOTA_PCT,
   normalizeLatestAssistantMedia,
   normalizeSessionThreadUrl,
   parseBatchPrompts,
@@ -473,7 +474,12 @@ function decodeUtf8Base64(b64: string): string {
   }
 }
 
-async function compressImageFileToAttachment(file: File): Promise<GroupChatAttachment | null> {
+const MAX_GROUP_ATTACHMENTS_TOTAL_BYTES = 7 * 1024 * 1024; // Safe 7 MiB inline budget under Muse's 8 MiB composer limit
+
+async function compressImageFileToAttachment(
+  file: File,
+  targetBudgetBytes: number = 1_800_000
+): Promise<GroupChatAttachment | null> {
   const allowed = ["image/png", "image/jpeg", "image/jpg", "image/webp", "image/gif"];
   const rawType = (file.type || "").toLowerCase();
   if (rawType && !allowed.includes(rawType)) {
@@ -492,29 +498,46 @@ async function compressImageFileToAttachment(file: File): Promise<GroupChatAttac
     return null;
   }
 
-  // Compress large non-GIF images so store JSON and multimodal API payloads stay fast
+  // Progressively compress non-GIF images to fit safely inside Muse's 8 MiB multi-image composer budget
   let finalDataUrl = rawDataUrl;
   let finalMime = mime;
-  if (mime !== "image/gif" && (file.size > 900_000 || rawDataUrl.length > 1_200_000)) {
+  const maxDataUrlLen = Math.max(480_000, Math.round((targetBudgetBytes * 4) / 3));
+  const needsCompress =
+    mime !== "image/gif" && (file.size > 900_000 || rawDataUrl.length > Math.min(1_200_000, maxDataUrlLen));
+  if (needsCompress) {
+    const passes: Array<{ maxDim: number; quality: number }> = [
+      { maxDim: 1600, quality: 0.85 },
+      { maxDim: 1280, quality: 0.78 },
+      { maxDim: 960, quality: 0.72 },
+    ];
     const compressed = await new Promise<string>((resolve) => {
       const img = new Image();
       img.onload = () => {
         try {
-          const maxDim = 1600;
-          let w = img.naturalWidth || 800;
-          let h = img.naturalHeight || 600;
-          if (w > maxDim || h > maxDim) {
-            const scale = maxDim / Math.max(w, h);
-            w = Math.max(1, Math.round(w * scale));
-            h = Math.max(1, Math.round(h * scale));
+          const nw = img.naturalWidth || 800;
+          const nh = img.naturalHeight || 600;
+          let best = "";
+          for (const pass of passes) {
+            let w = nw;
+            let h = nh;
+            if (w > pass.maxDim || h > pass.maxDim) {
+              const scale = pass.maxDim / Math.max(w, h);
+              w = Math.max(1, Math.round(w * scale));
+              h = Math.max(1, Math.round(h * scale));
+            }
+            const c = document.createElement("canvas");
+            c.width = w;
+            c.height = h;
+            const ctx = c.getContext("2d");
+            if (!ctx) break;
+            ctx.drawImage(img, 0, 0, w, h);
+            const candidate = c.toDataURL("image/jpeg", pass.quality);
+            if (candidate.startsWith("data:image/")) {
+              best = candidate;
+              if (candidate.length <= maxDataUrlLen) break;
+            }
           }
-          const c = document.createElement("canvas");
-          c.width = w;
-          c.height = h;
-          const ctx = c.getContext("2d");
-          if (!ctx) { resolve(""); return; }
-          ctx.drawImage(img, 0, 0, w, h);
-          resolve(c.toDataURL("image/jpeg", 0.85));
+          resolve(best);
         } catch {
           resolve("");
         }
@@ -549,18 +572,38 @@ async function addImageFilesToGroup(groupId: string, files: FileList | File[]): 
   lastRenderedShellHtml = "";
   render();
   try {
-    for (const f of list) {
+    for (let i = 0; i < list.length; i++) {
+      const f = list[i];
       if (getGroupAttachmentEpoch(groupId) !== startEpoch) break;
       if (!snapshot?.groupChats.some((g) => g.id === groupId)) break;
-      if (getGroupAttachments(groupId).length >= 4) {
+      const liveNow = getGroupAttachments(groupId);
+      if (liveNow.length >= 4) {
         showToast(bi("单条消息最多附带 4 张图片", "Up to 4 images per message"), true);
         break;
       }
-      const att = await compressImageFileToAttachment(f);
+      const usedBytes = liveNow.reduce((acc, a) => acc + (a.sizeBytes || Math.round((a.dataUrl.length * 3) / 4)), 0);
+      const remainingBytes = MAX_GROUP_ATTACHMENTS_TOTAL_BYTES - usedBytes;
+      if (remainingBytes < 200_000) {
+        showToast(bi("多图附件总大小已接近 Muse 8MB 上限，请减少图片数量或先发送当前图片", "Attachments are near Muse's 8MB total limit", "Total lampiran gambar mendekati batas 8MB Muse — kurangi jumlah gambar atau kirim yang sekarang dulu"), true);
+        break;
+      }
+      const remainingSlots = Math.max(1, Math.min(4 - liveNow.length, list.length - i));
+      const perFileBudget = Math.max(450_000, Math.floor(remainingBytes / remainingSlots));
+      const att = await compressImageFileToAttachment(f, perFileBudget);
       if (!att) continue;
       if (!snapshot?.groupChats.some((g) => g.id === groupId)) break;
+      const liveAfterCompress = getGroupAttachments(groupId);
+      const liveUsedBytes = liveAfterCompress.reduce(
+        (acc, a) => acc + (a.sizeBytes || Math.round((a.dataUrl.length * 3) / 4)),
+        0
+      );
+      const attBytes = att.sizeBytes || Math.round((att.dataUrl.length * 3) / 4);
+      if (liveUsedBytes + attBytes > MAX_GROUP_ATTACHMENTS_TOTAL_BYTES) {
+        showToast(bi("多图附件总大小超过 Muse 8MB 上限，已跳过该图片", "Attachments exceed Muse's 8MB total limit; skipped", "Total lampiran gambar melewati batas 8MB Muse — gambar ini dilewati"), true);
+        continue;
+      }
       const merged = mergeCompressedAttachment({
-        liveAttachments: getGroupAttachments(groupId),
+        liveAttachments: liveAfterCompress,
         startEpoch,
         currentEpoch: getGroupAttachmentEpoch(groupId),
         incoming: att,
@@ -1043,11 +1086,16 @@ function saveVideoCooldowns(map: VideoCooldownMap): void {
   }
 }
 
-function markAccountVideoCooldown(accountId: string, reason: string = "manual", durationMs?: number): void {
+function markAccountVideoCooldown(
+  accountId: string,
+  reason: string = "manual",
+  durationMs?: number,
+  limitText?: string | null
+): void {
   const map = loadVideoCooldowns();
   const now = Date.now();
   if (reason === "auto_quota_limit" && durationMs === undefined) {
-    map[accountId] = computeNextAdaptiveCooldown(map[accountId], reason, now);
+    map[accountId] = computeNextAdaptiveCooldown(map[accountId], reason, now, limitText);
   } else {
     map[accountId] = {
       untilMs: now + (durationMs ?? DEFAULT_VIDEO_COOLDOWN_MS),
@@ -1773,7 +1821,7 @@ async function pipelineTick(): Promise<void> {
 
     // Ignore pre-existing stale errors from before this task started
     if (pageErr && pageErr !== task.preExistingError && detectQuotaLimitText(pageErr)) {
-      markAccountVideoCooldown(accId, "auto_quota_limit");
+      markAccountVideoCooldown(accId, "auto_quota_limit", undefined, pageErr);
       delete pipelineState.idleSinceByTask[task.id];
       if (pipelineState.autoRequeueOnLimit && task.attempts < 3) {
         task.status = "requeued";
@@ -1931,7 +1979,7 @@ async function pipelineTick(): Promise<void> {
           } else {
             const errMsg = res?.error || bi("注入 Prompt 失败", "Failed to inject prompt");
             if (detectQuotaLimitText(errMsg)) {
-              markAccountVideoCooldown(acc.id, "auto_quota_limit");
+              markAccountVideoCooldown(acc.id, "auto_quota_limit", undefined, errMsg);
             }
             if (pipelineState.autoRequeueOnLimit && candidateTask.attempts < 3) {
               candidateTask.status = "requeued";
@@ -2200,7 +2248,7 @@ function renderTopBar(): string {
   const hasSidebar = sectionHasSidebar(sec);
   const upd = snapshot.updateState;
 
-  let updateBtnHtml = "";
+  let updateBtnHtml = `<button class="version-pill" id="btn-open-update-modal" data-no-drag="1" title="${bi("查看版本更新、本版新功能与 GitHub 仓库", "Check updates, what's new & GitHub repo", "Lihat versi, yang baru, dan repo GitHub fork")}">v${esc(snapshot.appVersion)}</button>`;
   if (upd?.status === "downloading" || upd?.status === "installing") {
     const pct = Math.round((upd.progress || 0) * 100);
     updateBtnHtml = `<button class="update-pill" id="btn-open-update-modal" data-no-drag="1">${ICO.download} ${t("updating", languagePref)} ${pct}%</button>`;
@@ -2241,6 +2289,7 @@ function renderTopBar(): string {
           <div class="brand-mark">${BRAND_LOGO_SVG}</div>
           <span class="brand-name">Muse Switcher</span>
         </div>
+        ${updateBtnHtml}
       </div>
 
       <nav class="topbar-nav" data-no-drag="1">
@@ -2272,7 +2321,6 @@ function renderTopBar(): string {
       </nav>
 
       <div class="topbar-right">
-        ${updateBtnHtml}
         <div class="topbar-tools-wrap" data-no-drag="1">
           <button type="button" class="topbar-tools-btn ${topbarToolsMenuOpen ? "open " : ""}${topbarToolsMenuOpen || isSplitViewActive() || sec === "usage" || sec === "sync" ? "active" : ""} ${snapshot.relayState?.running ? "has-online-dot" : ""}" id="btn-topbar-tools-menu" aria-expanded="${topbarToolsMenuOpen ? "true" : "false"}" title="${bi("分屏、用量统计、定时任务、迷你窗、手机互联与备份迁移", "Split view, usage, tasks, mini mode, mobile relay & backup")}">
             ${ICO.wrench}
@@ -2918,12 +2966,27 @@ function renderAccountsStage(): string {
               )
             : bi("生产线", "Pipeline")
         }</button>
-        ${
-          hasMultipleAccounts
-            ? `<button class="btn sm ${isQuotaTight ? "warn-soft" : ""}" id="btn-switch-best-quota" title="自动切换到剩余额度最充裕的账号">${ICO.zap} ${isQuotaTight ? "额度将满 · 切充裕号" : "最充裕号"}</button>
-               <button class="btn sm" id="btn-continue-best" title="提取当前对话上下文，切到额度最充裕账号继续聊">${ICO.cornerUpRight} 续聊</button>`
-            : ""
-        }
+        ${(() => {
+          if (!hasMultipleAccounts) return "";
+          const vcMap = loadVideoCooldowns();
+          const isCurVideoCooled = isVideoCooldownActive(acc.id, vcMap);
+          const videoReadyCandidate = isCurVideoCooled
+            ? snapshot.accounts
+                .filter((a) => {
+                  if (a.id === acc.id || a.authState === "logged_out") return false;
+                  if (isVideoCooldownActive(a.id, vcMap)) return false;
+                  const rem = getAccountRemainingPercent(a);
+                  return rem === null || rem > MIN_AVAILABLE_QUOTA_PCT;
+                })
+                .sort((a, b) => (getAccountRemainingPercent(b) ?? 50) - (getAccountRemainingPercent(a) ?? 50))[0] || null
+            : null;
+          return `${
+            videoReadyCandidate
+              ? `<button class="btn sm warn-soft" id="btn-switch-video-ready" data-target-account="${esc(videoReadyCandidate.id)}" title="${esc(bi(`当前账号处于视频冷却中，一键切到可用视频号「${videoReadyCandidate.alias}」`, `Current account is in video cooldown — switch to ${videoReadyCandidate.alias}`, `Akun ini sedang cooldown video — pindah ke ${videoReadyCandidate.alias} yang siap video`))}">🎬 ${bi("切可用视频号", "Video-Ready", "Siap Video")}</button>`
+              : ""
+          }<button class="btn sm ${isQuotaTight ? "warn-soft" : ""}" id="btn-switch-best-quota" title="自动切换到剩余额度最充裕的账号">${ICO.zap} ${isQuotaTight ? "额度将满 · 切充裕号" : "最充裕号"}</button>
+               <button class="btn sm" id="btn-continue-best" title="提取当前对话上下文，切到额度最充裕账号继续聊">${ICO.cornerUpRight} 续聊</button>`;
+        })()}
         <button class="btn sm" id="btn-open-spaces" title="打开 Muse Spaces">${ICO.layout} Spaces</button>
         <button class="btn sm" id="btn-handoff-space" title="${bi("跨号打开当前页面或 Shared Space（零好友关联）", "Open current page or Shared Space in another account")}">${ICO.share} ${bi("空间接力", "Space Handoff")}</button>
         <button class="btn sm" id="btn-export-md" title="导出当前 Muse 对话为 Markdown">${ICO.download} 导出</button>
@@ -3215,7 +3278,43 @@ function renderGroupStage(): string {
         <div class="subbar">
           <span class="subbar-title">${esc(g.name)}</span>
           <span class="badge muted">${g.members.length} ${bi("成员", "members")}</span>
-          <span class="badge ok" title="${bi("每个群成员都在独立副聊天室中执行任务，不会打乱各自的日常单聊记录", "Each member runs in an isolated side thread without mixing with your main chats")}">${ICO.shield} ${bi("独立副聊天室 · 不混主聊", "Isolated Side Threads")}</span>
+          ${(() => {
+            const museMembers = g.members.filter((m) => m.kind === "muse");
+            if (museMembers.length === 0) {
+              return `<span class="badge ok" title="${bi("外部 API / CLI 成员自带独立对话上下文", "External API / CLI members use isolated chat context", "Anggota API / CLI eksternal memakai konteks chat terisolasi")}">${ICO.shield} ${bi("独立上下文", "Isolated Context", "Konteks Terisolasi")}</span>`;
+            }
+            const boundSet = new Set<string>();
+            const rawBindings = g.threadBindings as typeof g.threadBindings | Record<string, string> | undefined;
+            if (Array.isArray(rawBindings)) {
+              for (const b of rawBindings) {
+                if (b?.member?.kind === "muse" && Boolean(b.threadUrl?.trim())) {
+                  boundSet.add(b.member.id);
+                }
+              }
+            } else if (rawBindings && typeof rawBindings === "object") {
+              for (const [k, url] of Object.entries(rawBindings)) {
+                if (typeof url === "string" && url.trim() && k.startsWith("muse:")) {
+                  boundSet.add(k.slice(5));
+                }
+              }
+            }
+            const boundCount = museMembers.filter((m) => boundSet.has(m.id)).length;
+            const totalMuse = museMembers.length;
+            const allBound = boundCount === totalMuse;
+            const cls = allBound ? "ok" : boundCount > 0 ? "warn" : "muted";
+            const label = allBound
+              ? bi(`独立旁聊 ${boundCount}/${totalMuse} 就绪`, `Side Threads ${boundCount}/${totalMuse} Ready`, `Side-Chat ${boundCount}/${totalMuse} Siap`)
+              : boundCount > 0
+                ? bi(`独立旁聊 ${boundCount}/${totalMuse} 已绑定`, `Side Threads ${boundCount}/${totalMuse} Bound`, `Side-Chat ${boundCount}/${totalMuse} Terikat`)
+                : bi(`独立旁聊 0/${totalMuse} 待初始化`, `Side Threads 0/${totalMuse} Pending`, `Side-Chat 0/${totalMuse} Menunggu`);
+            const detailLines = museMembers.map((m) => {
+              const acc = snapshot?.accounts.find((a) => a.id === m.id);
+              const name = acc?.alias || m.id.slice(0, 8);
+              return `${boundSet.has(m.id) ? "✓" : "○"} ${name}`;
+            });
+            const tip = `${bi("每个 Muse 成员在独立副聊天室中执行，未建好旁聊前绝不回落主聊：", "Each Muse member runs in a dedicated side thread (fail-closed, never falls back to main chat):", "Tiap anggota Muse jalan di side-chat khusus (fail-closed, tidak pernah jatuh ke chat utama):")}\n${detailLines.join(" · ")}`;
+            return `<span class="badge ${cls}" title="${esc(tip)}">${ICO.shield} ${label}</span>`;
+          })()}
           ${(() => {
             const boundSpace = getGroupBoundSpace(g.id);
             return boundSpace
@@ -5422,7 +5521,6 @@ function renderSettingsStage(): string {
   if (!snapshot) return `<main class="stage"></main>`;
   const st = snapshot.settings;
   const upd = snapshot.updateState;
-  const isChecking = upd?.status === "checking";
   const isUpdating = upd?.status === "downloading" || upd?.status === "installing";
   const pct = Math.round((upd?.progress || 0) * 100);
 
@@ -5437,51 +5535,19 @@ function renderSettingsStage(): string {
               <h1>${t("settingsTitle", languagePref)}</h1>
               <p>Muse Switcher v${esc(snapshot.appVersion)} · ${isWinPlatform() ? "Native Windows Tauri + WebView2" : "Native macOS AppKit + WKWebView"}</p>
             </div>
+            <div class="field-row">
+              <button class="btn sm ${upd?.hasUpdate || isUpdating ? "primary" : ""}" id="btn-open-update-modal-settings">
+                ${
+                  isUpdating
+                    ? `${ICO.download} ${bi(`更新中 ${pct}%`, `Updating ${pct}%`, `Memperbarui ${pct}%`)}`
+                    : upd?.hasUpdate
+                      ? `${ICO.download} ${bi(`升级 v${esc(upd.latestVersion || "")}`, `Update v${esc(upd.latestVersion || "")}`, `Perbarui v${esc(upd.latestVersion || "")}`)}`
+                      : `${ICO.sparkles} ${bi("版本与更新中心", "Updates", "Versi & Pembaruan")}`
+                }
+              </button>
+            </div>
           </div>
           ${noticeHtml}
-
-          <div class="panel-card">
-            <div class="panel-card-head">
-              <div>
-                <div class="panel-card-title">
-                  ${ICO.sparkles} 软件更新与自动升级
-                  <span class="badge muted">当前 v${esc(snapshot.appVersion)}</span>
-                  ${
-                    upd?.hasUpdate && upd.latestVersion
-                      ? `<span class="badge">新版本 v${esc(upd.latestVersion)}</span>`
-                      : upd?.status === "up_to_date"
-                        ? `<span class="badge ok">已是最新</span>`
-                        : ""
-                  }
-                </div>
-                <div class="panel-card-desc">${esc(upd?.message || "从 GitHub Releases 检查新版本，并支持一键下载、自动替换与重启。")}</div>
-              </div>
-              <div class="field-row">
-                <button class="btn sm" id="btn-check-updates" ${isChecking || isUpdating ? "disabled" : ""}>${ICO.refresh} ${isChecking ? "检查中…" : "检查更新"}</button>
-                <button class="btn sm ghost" id="btn-open-whats-new">${ICO.sparkles} ${bi("查看本版新功能", "What's New")}</button>
-                ${
-                  upd?.hasUpdate
-                    ? `<button class="btn sm primary" id="btn-open-update-modal-settings" ${isUpdating ? "disabled" : ""}>${ICO.download} ${isUpdating ? `更新中 ${pct}%` : "立即自动更新"}</button>`
-                    : ""
-                }
-              </div>
-            </div>
-            ${
-              isUpdating
-                ? `<div class="update-banner">
-                    <div class="quota-row"><strong data-upd-progress-msg="1">${esc(upd?.message || "正在更新…")}</strong><span data-upd-progress-pct="1">${pct}%</span></div>
-                    <div class="quota-bar"><div class="quota-fill" data-upd-progress-bar="1" style="width:${pct}%"></div></div>
-                  </div>`
-                : ""
-            }
-            <div class="toggle-row" style="border-top:1px solid var(--border);padding-top:10px">
-              <div>
-                <strong>启动时自动检查更新</strong>
-                <small>后台静默检测 GitHub Releases 新版本，有更新时在顶部栏轻提示。</small>
-              </div>
-              <input type="checkbox" class="switch" id="set-auto-updates" ${st.autoCheckUpdates !== false ? "checked" : ""} />
-            </div>
-          </div>
 
           <div class="panel-card">
             <div class="panel-card-title">常规与保活</div>
@@ -5975,18 +6041,23 @@ function renderModal(): string {
       <div class="${modalBackdropCls}" id="modal-backdrop">
         <div class="${modalBoxCls}">
           <div class="modal-head">
-            <span>软件更新 · Muse Switcher</span>
+            <span>${bi("版本与更新中心 · Muse Switcher", "Updates · Muse Switcher", "Versi & Pembaruan · Muse Switcher")}</span>
             <button class="icon-op" id="btn-close-modal">${ICO.close}</button>
           </div>
           <div class="modal-body">
-            <div class="field-row" style="flex-wrap:wrap">
-              <span class="badge muted">当前 v${esc(snapshot.appVersion)}</span>
-              ${
-                upd?.latestVersion
-                  ? `${ICO.arrowRight}<span class="badge ${upd.hasUpdate ? "" : "ok"}">最新 v${esc(upd.latestVersion)}</span>`
-                  : ""
-              }
-              ${upd?.assetSize ? `<span class="hint-text">安装包约 ${esc(formatBytes(upd.assetSize))}</span>` : ""}
+            <div class="field-row" style="flex-wrap:wrap;justify-content:space-between">
+              <div class="field-row" style="flex-wrap:wrap">
+                <span class="badge muted">${bi("当前", "Current", "Saat Ini")} v${esc(snapshot.appVersion)}</span>
+                ${
+                  upd?.latestVersion
+                    ? `${ICO.arrowRight}<span class="badge ${upd.hasUpdate ? "" : "ok"}">${upd.hasUpdate ? bi("发现新版本", "New", "Versi Baru") : bi("已是最新", "Latest", "Terbaru")} v${esc(upd.latestVersion)}</span>`
+                    : upd?.status === "up_to_date"
+                      ? `<span class="badge ok">${bi("已是最新", "Up to date", "Sudah Terbaru")}</span>`
+                      : ""
+                }
+                ${upd?.assetSize ? `<span class="hint-text">${bi("安装包约", "Size", "Ukuran installer")} ${esc(formatBytes(upd.assetSize))}</span>` : ""}
+              </div>
+              <button class="btn xs ghost" id="btn-open-whats-new">${ICO.sparkles} ${bi("本版新功能", "What's New", "Yang Baru")}</button>
             </div>
             ${upd?.releaseTitle ? `<div style="font-weight:700;font-size:14px">${esc(upd.releaseTitle)}</div>` : ""}
             ${
@@ -6001,26 +6072,43 @@ function renderModal(): string {
                       <div>${esc(upd.message || "网络连接中断，下载未完成")}</div>
                       <div class="err-tip">点击下方「重试自动更新」将自动启用兼容通道重试；若网络仍受限，可点「前往 GitHub」手动下载安装包覆盖安装。</div>
                     </div>`
-                  : `<div class="hint-text">${esc(upd?.message || "")}</div>`
+                  : `<div class="hint-text">${esc(upd?.message || bi("点击下方「重新检查」即可从 GitHub Releases 获取最新版本。", "Click Check for Updates to fetch the latest GitHub Release.", "Klik Cek Pembaruan di bawah untuk memeriksa rilis fork chen-rey terbaru di GitHub."))}</div>`
             }
             ${
               upd?.releaseNotes
                 ? `<div class="release-notes-box" data-no-i18n="1">${esc(pickLocalizedReleaseNotes(upd.releaseNotes, resolveLang(languagePref)))}</div>`
                 : ""
             }
+            <div class="toggle-row" style="border-top:1px solid var(--border);padding-top:10px;margin-top:4px">
+              <div>
+                <strong>${bi("启动时自动检查更新", "Auto-check updates on launch", "Cek pembaruan otomatis saat aplikasi dibuka")}</strong>
+                <small>${bi("有新版本时在左上角版本号处自动高亮提示", "Highlights the top-left version badge when a new release is ready", "Lencana versi di kiri atas menyala bila rilis fork baru tersedia")}</small>
+              </div>
+              <input type="checkbox" class="switch" id="set-auto-updates" ${snapshot.settings.autoCheckUpdates === true ? "checked" : ""} />
+            </div>
+            <div class="update-star-card">
+              <div class="update-star-copy">
+                <strong>${ICO.github} ${bi("Muse Switcher 完全免费开源", "Muse Switcher is Free & Open Source", "Muse Switcher gratis & open source (MIT)")}</strong>
+                <span>${bi("如果多号切换、群聊协作或自动审批帮到了你，欢迎顺手去 GitHub 点个 Star，这是我们持续迭代的最大动力。", "If Muse Switcher saves you time, a GitHub Star helps more people discover it and keeps updates coming.", "Fork chen-rey dari proyek asli lucaisgrowing. Kalau aplikasi ini membantu, beri Star di repo aslinya sebagai terima kasih ke developer-nya.")}</span>
+              </div>
+              <div class="update-star-actions">
+                <button class="btn sm update-star-btn" data-open-url="${GITHUB_REPO_URL}">★ ${bi("去 GitHub 点个 Star", "Star on GitHub", "Star Repo Asli")}</button>
+                <button class="btn xs ghost" data-open-url="${GITHUB_ISSUE_URL}">${bi("提建议 / 报 Bug", "Feedback", "Saran / Lapor Bug")}</button>
+              </div>
+            </div>
           </div>
           <div class="modal-foot">
             ${
               upd?.releaseUrl
-                ? `<button class="btn" id="btn-open-release-url">前往 GitHub</button>`
+                ? `<button class="btn" id="btn-open-release-url">${bi("查看 Release", "View Release", "Lihat Rilis")}</button>`
                 : ""
             }
             ${
               upd?.hasUpdate && upd.downloadUrl
                 ? `<button class="btn" id="btn-dismiss-update-later" ${isBusy ? "disabled" : ""}>稍后再说</button>
                    <button class="btn primary" id="btn-install-update-now" ${isBusy ? "disabled" : ""}>${ICO.download} ${isBusy ? "正在更新…" : upd.status === "error" ? "重试自动更新" : "立即自动更新并重启"}</button>`
-                : `<button class="btn" id="btn-modal-recheck" ${isBusy ? "disabled" : ""}>${ICO.refresh} 重新检查</button>
-                   <button class="btn primary" id="btn-cancel-modal">知道了</button>`
+                : `<button class="btn" id="btn-modal-recheck" ${isBusy ? "disabled" : ""}>${ICO.refresh} ${bi("检查更新", "Check Updates", "Cek Pembaruan")}</button>
+                   <button class="btn primary" id="btn-cancel-modal">${bi("关闭", "Close")}</button>`
             }
           </div>
         </div>
@@ -8745,6 +8833,12 @@ function bindEvents(): void {
   });
   document.getElementById("btn-muse-copy-url")?.addEventListener("click", () => {
     void runAction(() => api.copyActiveMuseUrl());
+  });
+  document.getElementById("btn-switch-video-ready")?.addEventListener("click", (e) => {
+    const targetId = (e.currentTarget as HTMLElement)?.dataset.targetAccount;
+    if (targetId) {
+      void runAction(() => api.selectAccount(targetId));
+    }
   });
   document.getElementById("btn-switch-best-quota")?.addEventListener("click", () => {
     void runAction(() => api.switchToBestQuotaAccount());

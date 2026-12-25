@@ -1301,7 +1301,7 @@ pub const RUNTIME_INIT_JS: &str = r####"  (() => {
               if (cur.trim().startsWith('> ')) return false;
               let applied = false;
               try {
-                composer.focus();
+                composer.focus({ preventScroll: true });
                 const startRange = document.createRange();
                 startRange.setStart(composer, 0);
                 startRange.collapse(true);
@@ -1325,7 +1325,7 @@ pub const RUNTIME_INIT_JS: &str = r####"  (() => {
             try { window.getSelection()?.removeAllRanges(); } catch (_) {}
             renderQuoteChip(clipped);
             const composer = findComposer();
-            if (composer) composer.focus();
+            if (composer) composer.focus({ preventScroll: true });
           };
           window.addEventListener('resize', () => {
             const chip = document.getElementById('__muse_quote_chip__');
@@ -1424,6 +1424,142 @@ pub const RUNTIME_INIT_JS: &str = r####"  (() => {
               if (!sel || sel.isCollapsed) hideQuotePop();
             } catch (_) {}
           });
+        })();
+
+        // Reading-history scroll guard: suppresses Muse web's unsolicited scroll-to-bottom yanks while user is reading older messages
+        (() => {
+          if (window.__museScrollGuardInstalled) return;
+          window.__museScrollGuardInstalled = true;
+          let userReadingHistory = false;
+          let lockedScroller = null;
+          let lastUserScrollInputTs = 0;
+          let lastUserClickTs = 0;
+          let lastPath = location.pathname + location.search;
+
+          const isMainFeedScroller = (el) => {
+            if (!el || el.nodeType !== 1 || !el.isConnected) return false;
+            if (el === document.body || el === document.documentElement) return false;
+            if (el.closest && el.closest('nav, aside, header, footer, form, [role="dialog"], [role="menu"], [contenteditable]')) return false;
+            const ch = el.clientHeight || 0;
+            const sh = el.scrollHeight || 0;
+            if (ch < 200 || sh <= ch + 80) return false;
+            try {
+              const r = el.getBoundingClientRect();
+              if (r.width < 240) return false;
+              const st = getComputedStyle(el);
+              return /(auto|scroll|overlay)/.test(st.overflowY || st.overflow || '');
+            } catch (_) {
+              return false;
+            }
+          };
+          const distFromBottom = (el) => Math.max(0, (el.scrollHeight || 0) - (el.scrollTop || 0) - (el.clientHeight || 0));
+          const findFeedFromTarget = (node) => {
+            let cur = node && node.nodeType === 1 ? node : node?.parentElement;
+            for (let d = 0; cur && d < 18; d++, cur = cur.parentElement) {
+              if (isMainFeedScroller(cur)) return cur;
+            }
+            return null;
+          };
+          const resetIfRouteChanged = () => {
+            const curPath = location.pathname + location.search;
+            if (curPath !== lastPath) {
+              lastPath = curPath;
+              userReadingHistory = false;
+              lockedScroller = null;
+            }
+          };
+
+          document.addEventListener('wheel', (ev) => {
+            resetIfRouteChanged();
+            lastUserScrollInputTs = Date.now();
+            const sc = findFeedFromTarget(ev.target);
+            if (!sc) return;
+            if (ev.deltaY < 0) {
+              if (distFromBottom(sc) > 60) {
+                userReadingHistory = true;
+                lockedScroller = sc;
+              }
+            } else if (ev.deltaY > 0 && distFromBottom(sc) < 48) {
+              userReadingHistory = false;
+            }
+          }, { capture: true, passive: true });
+
+          document.addEventListener('touchmove', () => {
+            lastUserScrollInputTs = Date.now();
+          }, { capture: true, passive: true });
+
+          document.addEventListener('pointerdown', (ev) => {
+            lastUserScrollInputTs = Date.now();
+            lastUserClickTs = Date.now();
+            const btn = ev.target && ev.target.closest ? ev.target.closest('button, [role="button"]') : null;
+            if (btn) {
+              const lbl = ((btn.getAttribute('aria-label') || '') + ' ' + (btn.getAttribute('title') || '') + ' ' + (btn.textContent || '')).toLowerCase();
+              if (/send|submit|bottom|latest|发送|提交|回到底部|最新/.test(lbl)) {
+                userReadingHistory = false;
+              }
+            }
+          }, { capture: true, passive: true });
+
+          document.addEventListener('keydown', (ev) => {
+            const t = ev.target;
+            const inInput = Boolean(t && (t.tagName === 'TEXTAREA' || t.tagName === 'INPUT' || t.isContentEditable));
+            if (inInput && ev.key === 'Enter' && !ev.shiftKey) {
+              userReadingHistory = false;
+              return;
+            }
+            if (!inInput && (ev.key === 'PageUp' || ev.key === 'ArrowUp' || ev.key === 'Home')) {
+              lastUserScrollInputTs = Date.now();
+            }
+          }, { capture: true, passive: true });
+
+          document.addEventListener('scroll', (ev) => {
+            resetIfRouteChanged();
+            const sc = ev.target;
+            if (!isMainFeedScroller(sc)) return;
+            const d = distFromBottom(sc);
+            if (d < 48) {
+              userReadingHistory = false;
+            } else if (d > 140 && Date.now() - lastUserScrollInputTs < 450) {
+              userReadingHistory = true;
+              lockedScroller = sc;
+            }
+          }, { capture: true, passive: true });
+
+          const shouldBlockProgrammaticScroll = (targetEl, isDownward) => {
+            resetIfRouteChanged();
+            if (!userReadingHistory) return false;
+            if (Date.now() - lastUserClickTs < 240) return false;
+            if (!lockedScroller || !lockedScroller.isConnected) {
+              userReadingHistory = false;
+              lockedScroller = null;
+              return false;
+            }
+            if (distFromBottom(lockedScroller) < 60) {
+              userReadingHistory = false;
+              return false;
+            }
+            if (!isDownward) return false;
+            return targetEl === lockedScroller || lockedScroller.contains(targetEl);
+          };
+
+          const origScrollIntoView = Element.prototype.scrollIntoView;
+          if (typeof origScrollIntoView === 'function') {
+            Element.prototype.scrollIntoView = function(...args) {
+              if (shouldBlockProgrammaticScroll(this, true)) return;
+              return origScrollIntoView.apply(this, args);
+            };
+          }
+          const origScrollTo = Element.prototype.scrollTo;
+          if (typeof origScrollTo === 'function') {
+            Element.prototype.scrollTo = function(...args) {
+              let targetTop = null;
+              if (args.length >= 2 && typeof args[1] === 'number') targetTop = args[1];
+              else if (args[0] && typeof args[0] === 'object' && typeof args[0].top === 'number') targetTop = args[0].top;
+              const isDownward = targetTop !== null && targetTop > (this.scrollTop || 0) + 40;
+              if (shouldBlockProgrammaticScroll(this, isDownward)) return;
+              return origScrollTo.apply(this, args);
+            };
+          }
         })();
 
         // Quick /slash Skill palette inside Muse composer
@@ -2609,7 +2745,7 @@ pub fn build_group_send_js_with_recovery(
           return JSON.stringify({ ok: true, status: 'already_sent', stage: 'dedupe', error: '', recovered: true });
         }
 
-        composer.focus();
+        composer.focus({ preventScroll: true });
         let attachedImagesCount = 0;
         if (!skipInject && Array.isArray(attachments) && attachments.length > 0) {
           try {
@@ -2719,7 +2855,7 @@ pub fn build_group_send_js_with_recovery(
         };
         const dispatchEnter = () => {
           try {
-            composer.focus();
+            composer.focus({ preventScroll: true });
             ['keydown', 'keypress', 'keyup'].forEach((evType) => {
               composer.dispatchEvent(new KeyboardEvent(evType, { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true }));
             });
@@ -2759,7 +2895,7 @@ pub fn build_group_send_js_with_recovery(
             const sendBtn = findSendBtn(attempt >= 8);
             if (sendBtn && !sendBtn.disabled && sendBtn.getAttribute('aria-disabled') !== 'true') {
               submitClicked = true;
-              composer.focus();
+              composer.focus({ preventScroll: true });
               clickSendButton(sendBtn);
               setTimeout(() => {
                 try {
@@ -4458,6 +4594,7 @@ pub const RELAY_READ_CHAT_JS: &str = r####"(() => {
       if (!rootNode || !rootNode.querySelectorAll) return imgs;
       const nodes = rootNode.tagName === 'IMG' ? [rootNode] : Array.from(rootNode.querySelectorAll('img'));
       for (const img of nodes) {
+        if (img.closest && img.closest('form, [contenteditable], [class*="composer" i], [data-testid*="attachment" i], [data-testid*="upload" i]')) continue;
         const src = img.currentSrc || img.src || '';
         if (!src || (!src.startsWith('http') && !src.startsWith('data:image/') && !src.startsWith('blob:'))) continue;
         const r = img.getBoundingClientRect();
@@ -6247,6 +6384,30 @@ pub fn build_upload_local_file_js(
         return cands[cands.length - 1] || null;
       };
 
+      const ATTACH_REJECT_RE = /(?:too\s+large\s+to\s+attach|file\s+(?:is\s+)?too\s+large|exceeds?\s+(?:the\s+)?(?:size\s+)?limit|附件过大|图片过大|文件过大|超出.*大小限制|檔案過大|圖片過大|파일이\s*너무\s*큽니다)/i;
+      const collectVisibleRejects = () => {
+        const out = [];
+        const nodes = document.querySelectorAll('[role="alert"], [role="status"], [class*="toast" i], [class*="error" i]');
+        for (const n of nodes) {
+          if (!n || !n.isConnected || n.getAttribute('aria-hidden') === 'true') continue;
+          const r = n.getBoundingClientRect();
+          if (r.width <= 0 || r.height <= 0) continue;
+          try {
+            const st = getComputedStyle(n);
+            if (st.display === 'none' || st.visibility === 'hidden' || parseFloat(st.opacity) <= 0.05) continue;
+          } catch (_) {}
+          const txt = (n.innerText || n.textContent || '').replace(/\s+/g, ' ').trim();
+          if (txt && txt.length <= 240 && ATTACH_REJECT_RE.test(txt)) out.push(txt);
+        }
+        return out;
+      };
+      const preExistingRejects = new Set(collectVisibleRejects());
+      const findNewAttachmentRejection = () => {
+        for (const txt of collectVisibleRejects()) {
+          if (!preExistingRejects.has(txt)) return txt;
+        }
+        return '';
+      };
       const composer = findComposer();
       const formScope = composer ? (composer.closest('form') || composer.parentElement?.parentElement || document) : document;
       const fileInput = formScope.querySelector('input[type="file"]') || document.querySelector('input[type="file"]');
@@ -6277,7 +6438,7 @@ pub fn build_upload_local_file_js(
       const promptText = String(cfg.prompt || '').trim();
       if (promptText && composer) {
         try {
-          composer.focus();
+          composer.focus({ preventScroll: true });
           if (composer.tagName === 'TEXTAREA' || composer.tagName === 'INPUT') {
             const proto = composer.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
             const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set;
@@ -6293,10 +6454,15 @@ pub fn build_upload_local_file_js(
       }
 
       let submitScheduled = false;
+      const immediateReject = findNewAttachmentRejection();
+      if (immediateReject) {
+        return JSON.stringify({ ok: false, error: 'Lampiran ditolak Muse: ' + immediateReject, attachmentRejected: true });
+      }
       if (cfg.autoSubmit === true) {
         submitScheduled = true;
         setTimeout(() => {
           try {
+            if (findNewAttachmentRejection()) return;
             const comp = findComposer();
             const scope = comp ? (comp.closest('form') || comp.parentElement?.parentElement || document) : document;
             const btns = Array.from(scope.querySelectorAll('button, [role="button"]')).filter((b) => {
@@ -6438,7 +6604,9 @@ pub fn build_mcp_media_card_action_js(card_index: usize, phase: &str) -> String 
 
       // Phase: open_or_direct — locate media cards in the latest assistant turn
       const root = document.querySelector('main, [role="main"]') || document.body;
-      const userNodes = Array.from(root.querySelectorAll('[data-message-author-role="user"], [data-role="user"]')).filter((el) => isVis(el, 20, 12));
+      const USER_BUBBLE_SEL = '[data-message-author-role="user"], [data-role="user"], [data-testid*="user-message" i], [data-testid*="user_message" i], [class*="user-message" i], [class*="userMessage" i]';
+      const UPLOAD_EXCLUDE_SEL = 'nav, aside, header, footer, form, [contenteditable], [class*="composer" i], [class*="attachment" i], [data-testid*="attachment" i], [data-testid*="upload" i]';
+      const userNodes = Array.from(root.querySelectorAll(USER_BUBBLE_SEL)).filter((el) => isVis(el, 20, 12));
       const lastUser = userNodes.length ? userNodes[userNodes.length - 1] : null;
       const isAfterLastUser = (el) => {
         if (!lastUser) return true;
@@ -6466,7 +6634,8 @@ pub fn build_mcp_media_card_action_js(card_index: usize, phase: &str) -> String 
       };
 
       const rawMedia = Array.from(root.querySelectorAll('video, img')).filter((el) => {
-        if (el.closest('nav, aside, header, footer, [contenteditable]')) return false;
+        if (el.closest(UPLOAD_EXCLUDE_SEL)) return false;
+        if (el.closest(USER_BUBBLE_SEL)) return false;
         if (!isAfterLastUser(el)) return false;
         if (!isVis(el, 100, 70)) return false;
         if (el.tagName === 'IMG') {
@@ -6588,3 +6757,76 @@ pub fn build_mcp_media_card_action_js(card_index: usize, phase: &str) -> String 
   })();"####;
   tpl.replace("__PAYLOAD__", &payload)
 }
+
+/// Synchronously snapshots up to 2 AI-generated images from the latest assistant turn
+/// (strictly excluding user-uploaded reference images and composer attachments) as JPEG
+/// data URLs so group chat relays (A2A / Commander) can automatically pass generated media
+/// to the next member's turn.
+pub const EXTRACT_LATEST_ASSISTANT_IMAGES_DATA_URLS_JS: &str = r####"(() => {
+  try {
+    const isVis = (el, minW = 80, minH = 60) => {
+      if (!el || !el.isConnected) return false;
+      const r = el.getBoundingClientRect();
+      if (r.width < minW || r.height < minH) return false;
+      try {
+        const st = getComputedStyle(el);
+        if (st.display === 'none' || st.visibility === 'hidden' || parseFloat(st.opacity) <= 0.02) return false;
+      } catch (_) {}
+      return true;
+    };
+    const root = document.querySelector('main, [role="main"]') || document.body;
+    const USER_BUBBLE_SEL = '[data-message-author-role="user"], [data-role="user"], [data-testid*="user-message" i], [data-testid*="user_message" i], [class*="user-message" i], [class*="userMessage" i]';
+    const UPLOAD_EXCLUDE_SEL = 'nav, aside, header, footer, form, [contenteditable], [class*="composer" i], [class*="attachment" i], [data-testid*="attachment" i], [data-testid*="upload" i]';
+    const userNodes = Array.from(root.querySelectorAll(USER_BUBBLE_SEL)).filter((el) => isVis(el, 20, 12));
+    const lastUser = userNodes.length ? userNodes[userNodes.length - 1] : null;
+    const isAfterLastUser = (el) => {
+      if (!lastUser) return true;
+      if (lastUser === el || lastUser.contains(el)) return false;
+      return Boolean(lastUser.compareDocumentPosition(el) & 4);
+    };
+    const candidates = Array.from(root.querySelectorAll('img')).filter((img) => {
+      if (img.closest(UPLOAD_EXCLUDE_SEL)) return false;
+      if (img.closest(USER_BUBBLE_SEL)) return false;
+      if (!isAfterLastUser(img)) return false;
+      if (!isVis(img, 100, 70)) return false;
+      if (!img.complete || (img.naturalWidth || 0) < 140 || (img.naturalHeight || 0) < 90) return false;
+      return true;
+    });
+    const images = [];
+    const seen = new Set();
+    for (const img of candidates) {
+      const key = img.currentSrc || img.src || '';
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      try {
+        const sw = img.naturalWidth || 0;
+        const sh = img.naturalHeight || 0;
+        if (!sw || !sh) continue;
+        const maxSide = 1024;
+        const scale = Math.min(1, maxSide / Math.max(sw, sh));
+        const cw = Math.max(1, Math.round(sw * scale));
+        const ch = Math.max(1, Math.round(sh * scale));
+        const c = document.createElement('canvas');
+        c.width = cw;
+        c.height = ch;
+        const ctx = c.getContext('2d');
+        if (!ctx) continue;
+        ctx.drawImage(img, 0, 0, cw, ch);
+        const dataUrl = c.toDataURL('image/jpeg', 0.84);
+        if (!dataUrl || !dataUrl.startsWith('data:image/') || dataUrl.length > 1800000) continue;
+        images.push({
+          name: `relay-output-${images.length + 1}.jpg`,
+          mimeType: 'image/jpeg',
+          dataUrl,
+          size: Math.round((dataUrl.length * 3) / 4)
+        });
+        if (images.length >= 2) break;
+      } catch (_) {
+        // Cross-origin tainted canvas: skip gracefully
+      }
+    }
+    return JSON.stringify({ ok: true, images });
+  } catch (err) {
+    return JSON.stringify({ ok: false, images: [], error: String(err && (err.message || err)) });
+  }
+})();"####;

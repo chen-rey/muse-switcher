@@ -128,6 +128,110 @@ pub struct AppManager {
   mcp_gateway: Arc<crate::mcp_gateway::McpGatewayServer>,
   minimize_to_tray_flag: AtomicBool,
   download_dir_cache: std::sync::RwLock<String>,
+  layout_watchdog_seq: std::sync::atomic::AtomicU64,
+}
+
+/// What to do with a `window.open` / `target=_blank` request from an
+/// account webview. Popups are never allowed to create a new (untracked)
+/// WebView2 window: an orphaned popup window is what kept
+/// `msedgewebview2.exe` alive and froze the desktop after the host died.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PopupAction {
+  /// Navigate the account webview itself (Muse / Meta auth flow, so the
+  /// session cookies land in this account's profile directory).
+  SameWebview,
+  /// Hand the URL to the system browser.
+  ExternalBrowser,
+  /// Drop the request (`about:`, `blob:`, `javascript:`, ...).
+  Deny,
+}
+
+/// Domains whose login flow must stay inside the account webview. This
+/// mirrors the cookie-domain allowlist in `crypto_backup.rs`
+/// (`is_muse_allowed_cookie_domain`): muse.ai plus the Meta/Facebook
+/// auth hosts it redirects through.
+const POPUP_SAME_WEBVIEW_DOMAINS: [&str; 3] = ["muse.ai", "meta.com", "facebook.com"];
+
+fn host_is_domain_or_subdomain(host: &str, domain: &str) -> bool {
+  host == domain
+    || host
+      .strip_suffix(domain)
+      .map(|prefix| prefix.ends_with('.'))
+      .unwrap_or(false)
+}
+
+fn popup_action(url: &Url) -> PopupAction {
+  match url.scheme() {
+    "https" => {
+      // Reject userinfo (`https://muse.ai@evil.example/` has host
+      // `evil.example`, but `https://evil@muse.ai/` is still a shape we
+      // never want to navigate to silently).
+      let has_userinfo = !url.username().is_empty() || url.password().is_some();
+      let internal = !has_userinfo
+        && url
+          .host_str()
+          .map(|host| {
+            POPUP_SAME_WEBVIEW_DOMAINS
+              .iter()
+              .any(|domain| host_is_domain_or_subdomain(host, domain))
+          })
+          .unwrap_or(false);
+      if internal {
+        PopupAction::SameWebview
+      } else {
+        PopupAction::ExternalBrowser
+      }
+    }
+    "http" => PopupAction::ExternalBrowser,
+    _ => PopupAction::Deny,
+  }
+}
+
+/// Open an external URL in the system browser without blocking the main
+/// thread (the Windows launcher waits for PowerShell to hand off).
+///
+/// On Windows the launcher is spawned with `CREATE_BREAKAWAY_FROM_JOB`
+/// so a freshly started browser is not part of this process's
+/// kill-on-close Job Object (see `install_kill_on_close_job` in
+/// lib.rs) and does not die when Muse Switcher exits. If breakaway is
+/// refused (e.g. an outer job forbids it), fall back to the plain
+/// `open::that` path so the link still opens.
+#[cfg(windows)]
+fn open_external_url_detached(url: String) {
+  std::thread::spawn(move || {
+    use std::os::windows::process::CommandExt;
+    use std::process::Stdio;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    const CREATE_BREAKAWAY_FROM_JOB: u32 = 0x0100_0000;
+    // Only the first launcher (PowerShell `Start-Process`, same as
+    // `open::that` tries first): if it ran at all we must not retry,
+    // or the URL could open twice.
+    if let Some(mut cmd) = open::commands(&url).into_iter().next() {
+      cmd
+        .creation_flags(CREATE_NO_WINDOW | CREATE_BREAKAWAY_FROM_JOB)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+      match cmd.spawn() {
+        Ok(mut child) => {
+          let _ = child.wait();
+          return;
+        }
+        Err(_) => {
+          // Spawn itself was refused (breakaway not allowed, launcher
+          // missing, ...): nothing was opened yet, safe to fall back.
+        }
+      }
+    }
+    let _ = open::that(&url);
+  });
+}
+
+#[cfg(not(windows))]
+fn open_external_url_detached(url: String) {
+  std::thread::spawn(move || {
+    let _ = open::that(&url);
+  });
 }
 
 fn is_safe_account_id(id: &str) -> bool {
@@ -228,6 +332,7 @@ impl AppManager {
       mcp_gateway,
       minimize_to_tray_flag,
       download_dir_cache,
+      layout_watchdog_seq: std::sync::atomic::AtomicU64::new(0),
       inner: Mutex::new(InnerState {
         user_data_dir: base,
         store_path,
@@ -581,14 +686,23 @@ impl AppManager {
   }
 
   fn apply_layout_locked(app: &AppHandle, st: &mut InnerState) {
-    let (win_w, win_h) = app
-      .get_window("main")
-      .and_then(|w| {
-        let sz = w.inner_size().ok()?;
-        let sf = w.scale_factor().ok().unwrap_or(1.0).max(0.5);
-        Some(((sz.width as f64) / sf, (sz.height as f64) / sf))
+    let Some(main_win) = app.get_window("main") else {
+      return;
+    };
+    if main_win.is_minimized().unwrap_or(false) {
+      return;
+    }
+    let (win_w, win_h) = main_win
+      .inner_size()
+      .ok()
+      .map(|sz| {
+        let sf = main_win.scale_factor().ok().unwrap_or(1.0).max(0.5);
+        ((sz.width as f64) / sf, (sz.height as f64) / sf)
       })
       .unwrap_or((1360.0, 880.0));
+    if win_w < 100.0 || win_h < 100.0 {
+      return;
+    }
 
     if let Some(mgr_wv) = app.get_webview("manager") {
       let _ = mgr_wv.set_bounds(tauri::Rect {
@@ -991,6 +1105,8 @@ impl AppManager {
       Self::stage_bounds_for_window(app, sidebar_collapsed, mini_mode, measured_layout);
 
     let url = Url::parse("https://muse.ai/").unwrap();
+    let app_popup = app.clone();
+    let label_popup = label.clone();
     let mut builder = tauri::webview::WebviewBuilder::new(
       label.clone(),
       tauri::WebviewUrl::External(url),
@@ -998,14 +1114,26 @@ impl AppManager {
     .disable_drag_drop_handler()
     .data_directory(profile_dir)
     .focused(foreground)
-    .additional_browser_args("--disable-popup-blocking --disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection")
-    .on_new_window(|url, _features| {
-      let scheme = url.scheme();
-      if scheme == "https" || scheme == "http" || scheme == "about" {
-        tauri::webview::NewWindowResponse::Allow
-      } else {
-        tauri::webview::NewWindowResponse::Deny
+    // NOTE: no `--disable-popup-blocking`. Combined with the old
+    // `NewWindowResponse::Allow` it let pages spawn untracked WebView2
+    // popup windows that outlived the host process. Every new-window
+    // request is now denied as a window and routed explicitly below.
+    .additional_browser_args("--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection")
+    .on_new_window(move |url, _features| {
+      match popup_action(&url) {
+        PopupAction::SameWebview => {
+          // `navigate` only queues a task on the event loop, so this
+          // cannot deadlock against the new-window callback.
+          if let Some(wv) = app_popup.get_webview(&label_popup) {
+            let _ = wv.navigate(url);
+          }
+        }
+        PopupAction::ExternalBrowser => {
+          open_external_url_detached(url.to_string());
+        }
+        PopupAction::Deny => {}
       }
+      tauri::webview::NewWindowResponse::Deny
     })
     .initialization_script(muse_scripts::BACKGROUND_RAF_INIT_JS)
     .initialization_script(muse_scripts::BACKGROUND_SUSPEND_INIT_JS)
@@ -1877,6 +2005,9 @@ impl AppManager {
           let mut st = self.inner.lock().await;
           Self::apply_layout_locked(app, &mut st);
         }
+        if sec == "accounts" {
+          self.schedule_layout_watchdog(app);
+        }
         Ok(serde_json::to_value(self.emit_snapshot(app).await).unwrap())
       }
 
@@ -1886,6 +2017,9 @@ impl AppManager {
           let mut st = self.inner.lock().await;
           st.modal_open = open;
           Self::apply_layout_locked(app, &mut st);
+        }
+        if !open {
+          self.schedule_layout_watchdog(app);
         }
         Ok(Value::Bool(true))
       }
@@ -2223,6 +2357,7 @@ impl AppManager {
           st.active_section = "accounts".into();
         }
         let _ = self.ensure_account_view(app, &id, true).await;
+        self.schedule_layout_watchdog(app);
         Ok(serde_json::to_value(self.persist_and_emit(app).await).unwrap())
       }
 
@@ -5693,8 +5828,25 @@ impl AppManager {
     } else {
       tauri::async_runtime::spawn(async move {
         let participants: Vec<(EligibleMember, Option<String>)> = jobs.iter().map(|(m, _, ch)| (m.clone(), ch.clone())).collect();
+        let warm_ready_ids: HashSet<String> = {
+          let st = mgr.inner.lock().await;
+          st.warm_pool
+            .iter()
+            .filter(|(_, e)| e.ready)
+            .map(|(k, _)| k.clone())
+            .collect()
+        };
+        let mut cold_idx: u64 = 0;
         let mut handles = Vec::new();
         for (member, msg_id, auto_ch) in jobs {
+          let is_cold_muse = member.key.kind == "muse" && !warm_ready_ids.contains(&member.key.id);
+          let stagger_ms = if is_cold_muse {
+            let d = (cold_idx * 450).min(4500);
+            cold_idx += 1;
+            d
+          } else {
+            0
+          };
           let m_c = Arc::clone(&mgr);
           let a_c = app_c.clone();
           let gid_c = group_id.clone();
@@ -5703,6 +5855,15 @@ impl AppManager {
           let flag_c = Arc::clone(&cancel_flag);
           let notify_c = Arc::clone(&cancel_notify);
           handles.push(tauri::async_runtime::spawn(async move {
+            if stagger_ms > 0 {
+              tokio::select! {
+                _ = tokio::time::sleep(Duration::from_millis(stagger_ms)) => {}
+                _ = notify_c.notified() => {}
+              }
+              if m_c.is_group_run_cancelled(&gid_c, run_gen, &flag_c).await {
+                return None;
+              }
+            }
             m_c
               .run_member_turn_with_failover(&a_c, &gid_c, member, &msg_id, &raw_c, None, 0, auto_ch, &att_c, run_gen, &flag_c, &notify_c)
               .await
@@ -5998,6 +6159,23 @@ impl AppManager {
       Self::retain_group_members_locked(app, &mut st, &worker_muse_keys);
     }
 
+    let cmd_media = self.capture_relay_attachments(app, &cmd_m).await;
+    let mut worker_attachments = attachments.to_vec();
+    for att in cmd_media {
+      if worker_attachments.len() >= 2 {
+        break;
+      }
+      worker_attachments.push(att);
+    }
+    let warm_ready_ids: HashSet<String> = {
+      let st = self.inner.lock().await;
+      st.warm_pool
+        .iter()
+        .filter(|(_, e)| e.ready)
+        .map(|(k, _)| k.clone())
+        .collect()
+    };
+    let mut cold_idx: u64 = 0;
     let mut handles = Vec::new();
     for (wm, w_mid, w_ch) in worker_jobs.iter().cloned() {
       let w_role = roles_map.get(&wm.key.key_id()).cloned().unwrap_or_default();
@@ -6010,24 +6188,45 @@ impl AppManager {
         &w_role,
         &[],
       );
+      let is_cold_muse = wm.key.kind == "muse" && !warm_ready_ids.contains(&wm.key.id);
+      let stagger_ms = if is_cold_muse {
+        let d = (cold_idx * 450).min(4500);
+        cold_idx += 1;
+        d
+      } else {
+        0
+      };
       let m_c = Arc::clone(self);
       let a_c = app.clone();
       let gid_c = group_id.to_string();
       let raw_c = raw_content.to_string();
-      let att_c = attachments.to_vec();
+      let att_c = worker_attachments.clone();
       let flag_c = Arc::clone(cancel);
       let notify_c = Arc::clone(cancel_notify);
       handles.push(tauri::async_runtime::spawn(async move {
-        m_c
+        if stagger_ms > 0 {
+          tokio::time::sleep(Duration::from_millis(stagger_ms)).await;
+          if m_c.is_group_run_cancelled(&gid_c, run_gen, &flag_c).await {
+            return None;
+          }
+        }
+        let (res_m, res_r) = m_c
           .run_member_turn_with_failover(&a_c, &gid_c, wm, &w_mid, &raw_c, Some(&exec_instr), 0, w_ch, &att_c, run_gen, &flag_c, &notify_c)
-          .await
-          .map(|(m, r)| (m.alias, r))
+          .await?;
+        let gen_media = m_c.capture_relay_attachments(&a_c, &res_m).await;
+        Some((res_m.alias, res_r, gen_media))
       }));
     }
     let mut worker_results = Vec::new();
+    let mut synth_attachments: Vec<GroupChatAttachment> = Vec::new();
     for h in handles {
-      if let Ok(Some(pair)) = h.await {
-        worker_results.push(pair);
+      if let Ok(Some((alias, reply, gen_media))) = h.await {
+        worker_results.push((alias, reply));
+        for att in gen_media {
+          if synth_attachments.len() < 2 {
+            synth_attachments.push(att);
+          }
+        }
       }
     }
     if !worker_muse_keys.is_empty() {
@@ -6084,7 +6283,7 @@ impl AppManager {
       &worker_results,
     );
     if let Some((sm, sr)) = self
-      .run_member_turn_with_failover(app, group_id, cmd_m, &synth_mid, raw_content, Some(&synth_instr), 0, commander_job.2.clone(), &[], run_gen, cancel, cancel_notify)
+      .run_member_turn_with_failover(app, group_id, cmd_m, &synth_mid, raw_content, Some(&synth_instr), 0, commander_job.2.clone(), &synth_attachments, run_gen, cancel, cancel_notify)
       .await
     {
       all_replies.push((sm.alias, sr));
@@ -6257,6 +6456,89 @@ impl AppManager {
     collected
   }
 
+  pub(crate) fn schedule_layout_watchdog(self: &Arc<Self>, app: &AppHandle) {
+    let seq = self
+      .layout_watchdog_seq
+      .fetch_add(1, Ordering::SeqCst)
+      .wrapping_add(1);
+    let mgr = Arc::clone(self);
+    let app_c = app.clone();
+    tauri::async_runtime::spawn(async move {
+      for delay_ms in [300u64, 700u64, 2000u64] {
+        tokio::time::sleep(Duration::from_millis(delay_ms)).await;
+        if mgr.layout_watchdog_seq.load(Ordering::SeqCst) != seq {
+          return;
+        }
+        mgr.recompute_bounds(&app_c).await;
+      }
+    });
+  }
+
+  async fn capture_relay_attachments(
+    &self,
+    app: &AppHandle,
+    member: &EligibleMember,
+  ) -> Vec<GroupChatAttachment> {
+    if member.key.kind != "muse" {
+      return vec![];
+    }
+    let label = {
+      let st = self.inner.lock().await;
+      st.warm_pool
+        .get(&member.key.id)
+        .map(|e| e.webview_label.clone())
+    };
+    let Some(label) = label else {
+      return vec![];
+    };
+    let Some(wv) = app.get_webview(&label) else {
+      return vec![];
+    };
+    let Some(val) =
+      Self::eval_json(&wv, muse_scripts::EXTRACT_LATEST_ASSISTANT_IMAGES_DATA_URLS_JS).await
+    else {
+      return vec![];
+    };
+    if val.get("ok").and_then(|v| v.as_bool()) != Some(true) {
+      return vec![];
+    }
+    let Some(arr) = val.get("images").and_then(|v| v.as_array()) else {
+      return vec![];
+    };
+    let mut out = Vec::new();
+    for item in arr.iter().take(2) {
+      let data_url = item
+        .get("dataUrl")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+      if !data_url.starts_with("data:image/") {
+        continue;
+      }
+      let name = item
+        .get("name")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(String::from)
+        .unwrap_or_else(|| format!("relay-output-{}.jpg", out.len() + 1));
+      let mime_type = item
+        .get("mimeType")
+        .and_then(|v| v.as_str())
+        .unwrap_or("image/jpeg")
+        .to_string();
+      let size_bytes = item.get("size").and_then(|v| v.as_u64());
+      out.push(GroupChatAttachment {
+        id: uuid::Uuid::new_v4().to_string(),
+        name,
+        mime_type,
+        data_url,
+        size_bytes,
+      });
+    }
+    out
+  }
+
   #[allow(clippy::too_many_arguments)]
   fn run_a2a_chain<'a>(
     self: &'a Arc<Self>,
@@ -6277,9 +6559,8 @@ impl AppManager {
       if self.is_group_run_cancelled(group_id, run_gen, cancel).await {
         return;
       }
-      let atts = if hop_depth == 0 { attachments } else { &[] };
       let Some((res_m, res_reply)) = self
-        .run_member_turn_with_failover(app, group_id, member, msg_id, raw_content, None, hop_depth, auto_ch, atts, run_gen, cancel, cancel_notify)
+        .run_member_turn_with_failover(app, group_id, member, msg_id, raw_content, None, hop_depth, auto_ch, attachments, run_gen, cancel, cancel_notify)
         .await
       else {
         return;
@@ -6304,6 +6585,10 @@ impl AppManager {
         .filter(|k| !visited.contains(k))
         .take(2)
         .collect();
+      if next_keys.is_empty() {
+        return;
+      }
+      let relayed_media = self.capture_relay_attachments(app, &res_m).await;
       for nk in next_keys {
         let Some(next_m) = eligible.iter().find(|e| e.key == nk).cloned() else {
           continue;
@@ -6326,7 +6611,11 @@ impl AppManager {
               status: "queued".into(),
               targets: vec![],
               error: None,
-              stage_label: Some(format!("Relay A2A #{}", hop_depth + 1)),
+              stage_label: Some(if relayed_media.is_empty() {
+                format!("Relay A2A #{}", hop_depth + 1)
+              } else {
+                format!("Relay Media A2A #{}", hop_depth + 1)
+              }),
               hop_depth: hop_depth + 1,
               auto_routed_channel: None,
               attachments: vec![],
@@ -6341,16 +6630,22 @@ impl AppManager {
           return;
         }
         self.persist_and_emit(app).await;
+        let media_note = if relayed_media.is_empty() {
+          String::new()
+        } else {
+          format!("\n[{} gambar hasil anggota sebelumnya terlampir otomatis]", relayed_media.len())
+        };
         let handoff = format!(
-          "Anggota sebelumnya \"{}\" me-relay ke kamu:\n---\n{}\n---\nPertanyaan awal: {}",
+          "Anggota sebelumnya \"{}\" me-relay ke kamu:{}\n---\n{}\n---\nPertanyaan awal: {}",
           res_m.alias,
+          media_note,
           res_reply.chars().take(3200).collect::<String>(),
           raw_content
         );
         let mut next_visited = visited.clone();
         next_visited.push(nk);
         self
-          .run_a2a_chain(app, group_id, next_m, &next_mid, &handoff, hop_depth + 1, next_visited, None, &[], run_gen, cancel, cancel_notify)
+          .run_a2a_chain(app, group_id, next_m, &next_mid, &handoff, hop_depth + 1, next_visited, None, &relayed_media, run_gen, cancel, cancel_notify)
           .await;
       }
     })
@@ -6704,6 +6999,9 @@ impl AppManager {
         .and_then(|raw| crate::group_thread::normalize_group_thread_url(raw, &adapter.thread_url_patterns))
     };
     let mut expected_new_thread = false;
+    let is_muse_target = crate::group_thread::is_muse_host(&host);
+    let mut side_chat_confirmed = !is_muse_target;
+    let mut side_chat_fail_reason = String::new();
     let probe_js = muse_scripts::build_group_thread_probe_js(&adapter);
     if let Some(existing_bound) = bound_thread_url.clone() {
       let probe = Self::eval_json(&wv, &probe_js).await.unwrap_or(Value::Null);
@@ -6713,9 +7011,12 @@ impl AppManager {
         true,
         &adapter.thread_url_patterns,
       )
+      .or_else(|| crate::group_thread::group_probe_thread_url(&probe, &adapter.thread_url_patterns))
       .or_else(|| probe.get("url").and_then(|v| v.as_str()).map(String::from))
       .unwrap_or_else(|| wv.url().map(|u| u.to_string()).unwrap_or_default());
-      if crate::group_thread::group_bound_thread_url_mismatch(&cur_url, Some(&existing_bound)) {
+      if !crate::group_thread::group_bound_thread_url_mismatch(&cur_url, Some(&existing_bound)) {
+        side_chat_confirmed = true;
+      } else {
         let ret_js = muse_scripts::build_group_return_to_thread_js(&existing_bound);
         let mut arrived = false;
         for _ in 0..2 {
@@ -6731,6 +7032,8 @@ impl AppManager {
             true,
             &adapter.thread_url_patterns,
           )
+          .or_else(|| crate::group_thread::group_probe_thread_url(&p2, &adapter.thread_url_patterns))
+          .or_else(|| p2.get("url").and_then(|v| v.as_str()).map(String::from))
           .unwrap_or_default();
           if !crate::group_thread::group_bound_thread_url_mismatch(&u2, Some(&existing_bound)) {
             arrived = true;
@@ -6752,62 +7055,133 @@ impl AppManager {
               }
               tokio::time::sleep(Duration::from_millis(350)).await;
             }
-          }
-        }
-      }
-    } else if crate::group_thread::is_muse_host(&host) {
-      let probe = Self::eval_json(&wv, &probe_js).await.unwrap_or(Value::Null);
-      if let Some(adopted) = crate::group_thread::can_adopt_current_empty_thread(&probe, &adapter.thread_url_patterns) {
-        bound_thread_url = Some(adopted.clone());
-        {
-          let mut st = self.inner.lock().await;
-          if let Some(g) = st.store.group_chats.iter_mut().find(|g| g.id == group_id) {
-            g.thread_bindings.insert(member_key_id.clone(), adopted);
-          }
-        }
-        let _ = self.persist_and_emit(app).await;
-      } else {
-        let before_formal = crate::group_thread::group_probe_thread_url(&probe, &adapter.thread_url_patterns);
-        let new_click_js = muse_scripts::build_group_new_thread_click_js(&adapter);
-        let mut click_res = Self::eval_json(&wv, &new_click_js).await.unwrap_or(Value::Null);
-        if click_res.get("clicked").and_then(|b| b.as_bool()) != Some(true) {
-          let _ = Self::eval_json(&wv, muse_scripts::RELAY_OPEN_SIDE_CHATS_JS).await;
-          tokio::time::sleep(Duration::from_millis(450)).await;
-          click_res = Self::eval_json(&wv, &new_click_js).await.unwrap_or(Value::Null);
-        }
-        if click_res.get("clicked").and_then(|b| b.as_bool()) == Some(true) {
-          expected_new_thread = true;
-          for _ in 0..8 {
             if self.is_message_turn_cancelled(group_id, msg_id, run_gen, expected_msg_gen, cancel).await {
               return None;
             }
-            tokio::time::sleep(Duration::from_millis(350)).await;
-            let p2 = Self::eval_json(&wv, &probe_js).await.unwrap_or(Value::Null);
-            let after_formal = crate::group_thread::group_probe_thread_url(&p2, &adapter.thread_url_patterns);
-            let has_comp = p2.get("hasComposer").and_then(|b| b.as_bool()).unwrap_or(false);
-            if let Some(new_u) = after_formal {
-              if Some(&new_u) != before_formal.as_ref() {
-                bound_thread_url = Some(new_u.clone());
-                {
-                  let mut st = self.inner.lock().await;
-                  if let Some(g) = st.store.group_chats.iter_mut().find(|g| g.id == group_id) {
-                    g.thread_bindings.insert(member_key_id.clone(), new_u);
+            tokio::time::sleep(Duration::from_millis(400)).await;
+            let p_final = Self::eval_json(&wv, &probe_js).await.unwrap_or(Value::Null);
+            let u_final = crate::group_thread::group_capture_thread_url(
+              &wv.url().map(|u| u.to_string()).unwrap_or_default(),
+              p_final.get("url").and_then(|v| v.as_str()),
+              true,
+              &adapter.thread_url_patterns,
+            )
+            .or_else(|| crate::group_thread::group_probe_thread_url(&p_final, &adapter.thread_url_patterns))
+            .or_else(|| p_final.get("url").and_then(|v| v.as_str()).map(String::from))
+            .unwrap_or_default();
+            if !crate::group_thread::group_bound_thread_url_mismatch(&u_final, Some(&existing_bound)) {
+              arrived = true;
+            }
+          }
+        }
+        if arrived {
+          side_chat_confirmed = true;
+        } else {
+          side_chat_fail_reason = "Tidak bisa kembali ke side-chat khusus yang terikat — pengiriman diblokir agar chat utama tidak tercemar".into();
+        }
+      }
+    } else if is_muse_target {
+      // Wait for React SPA hydration during concurrent cold starts before locating side-chat controls.
+      let mut probe = Value::Null;
+      for _ in 0..20 {
+        if self.is_message_turn_cancelled(group_id, msg_id, run_gen, expected_msg_gen, cancel).await {
+          return None;
+        }
+        probe = Self::eval_json(&wv, &probe_js).await.unwrap_or(Value::Null);
+        if probe.get("loggedOut").and_then(|b| b.as_bool()) == Some(true) {
+          side_chat_fail_reason = "Sesi login akun ini sudah kedaluwarsa — login ulang di Workspace".into();
+          break;
+        }
+        if probe.get("hasComposer").and_then(|b| b.as_bool()) == Some(true) {
+          break;
+        }
+        tokio::time::sleep(Duration::from_millis(500)).await;
+      }
+      if self.is_message_turn_cancelled(group_id, msg_id, run_gen, expected_msg_gen, cancel).await {
+        return None;
+      }
+      if side_chat_fail_reason.is_empty() {
+        if let Some(adopted) = crate::group_thread::can_adopt_current_empty_thread(&probe, &adapter.thread_url_patterns) {
+          bound_thread_url = Some(adopted.clone());
+          {
+            let mut st = self.inner.lock().await;
+            if let Some(g) = st.store.group_chats.iter_mut().find(|g| g.id == group_id) {
+              g.thread_bindings.insert(member_key_id.clone(), adopted);
+            }
+          }
+          let _ = self.persist_and_emit(app).await;
+          side_chat_confirmed = true;
+        } else {
+          let before_formal = crate::group_thread::group_probe_thread_url(&probe, &adapter.thread_url_patterns);
+          let new_click_js = muse_scripts::build_group_new_thread_click_js(&adapter);
+          for attempt in 0..4 {
+            if self.is_message_turn_cancelled(group_id, msg_id, run_gen, expected_msg_gen, cancel).await {
+              return None;
+            }
+            if attempt > 0 {
+              let _ = Self::eval_json(&wv, muse_scripts::RELAY_OPEN_SIDE_CHATS_JS).await;
+              tokio::time::sleep(Duration::from_millis(650)).await;
+            }
+            let mut click_res = Self::eval_json(&wv, &new_click_js).await.unwrap_or(Value::Null);
+            if click_res.get("clicked").and_then(|b| b.as_bool()) != Some(true) {
+              let _ = Self::eval_json(&wv, muse_scripts::RELAY_OPEN_SIDE_CHATS_JS).await;
+              tokio::time::sleep(Duration::from_millis(550)).await;
+              click_res = Self::eval_json(&wv, &new_click_js).await.unwrap_or(Value::Null);
+            }
+            if click_res.get("clicked").and_then(|b| b.as_bool()) == Some(true) {
+              expected_new_thread = true;
+              for _ in 0..10 {
+                if self.is_message_turn_cancelled(group_id, msg_id, run_gen, expected_msg_gen, cancel).await {
+                  return None;
+                }
+                tokio::time::sleep(Duration::from_millis(350)).await;
+                let p2 = Self::eval_json(&wv, &probe_js).await.unwrap_or(Value::Null);
+                let after_formal = crate::group_thread::group_probe_thread_url(&p2, &adapter.thread_url_patterns);
+                let has_comp = p2.get("hasComposer").and_then(|b| b.as_bool()).unwrap_or(false);
+                if let Some(new_u) = after_formal {
+                  if Some(&new_u) != before_formal.as_ref() {
+                    bound_thread_url = Some(new_u.clone());
+                    {
+                      let mut st = self.inner.lock().await;
+                      if let Some(g) = st.store.group_chats.iter_mut().find(|g| g.id == group_id) {
+                        g.thread_bindings.insert(member_key_id.clone(), new_u);
+                      }
+                    }
+                    let _ = self.persist_and_emit(app).await;
+                    side_chat_confirmed = true;
+                    break;
                   }
                 }
-                let _ = self.persist_and_emit(app).await;
-                break;
+                let cur_path = p2.get("pathname").and_then(|s| s.as_str()).unwrap_or("").to_lowercase();
+                if has_comp && (cur_path.contains("/new") || cur_path.contains("/draft")) {
+                  side_chat_confirmed = true;
+                  break;
+                }
               }
             }
-            let cur_path = p2.get("pathname").and_then(|s| s.as_str()).unwrap_or("");
-            if has_comp && cur_path.contains("/new") {
+            if side_chat_confirmed {
               break;
             }
+            tokio::time::sleep(Duration::from_millis(700)).await;
+          }
+          if !side_chat_confirmed {
+            side_chat_fail_reason = "Pembuatan side-chat khusus belum terkonfirmasi (halaman mungkin belum termuat saat cold-start bersamaan) — pengiriman diblokir agar chat utama tidak tercemar; hangatkan dulu atau coba lagi".into();
           }
         }
       }
     }
 
     if self.is_message_turn_cancelled(group_id, msg_id, run_gen, expected_msg_gen, cancel).await {
+      return None;
+    }
+    if is_muse_target && !side_chat_confirmed {
+      let err_text = if side_chat_fail_reason.is_empty() {
+        "Verifikasi isolasi side-chat khusus gagal — pengiriman diblokir agar chat utama tidak tercemar".to_string()
+      } else {
+        side_chat_fail_reason
+      };
+      let fail_status = if err_text.contains("Sesi login akun ini sudah kedaluwarsa") { "needs_auth" } else { "error" };
+      self.update_msg_checked(app, group_id, msg_id, expected_msg_gen, Some(fail_status), None, Some(Some(err_text)), true).await;
       return None;
     }
 
@@ -9600,6 +9974,66 @@ mod tests {
     assert!(!is_safe_account_id("foo/bar"));
     assert!(!is_safe_account_id("foo\\bar"));
     assert!(!is_safe_account_id("acc.with.dots"));
+  }
+
+  #[test]
+  fn popup_action_keeps_muse_and_meta_auth_in_same_webview() {
+    for raw in [
+      "https://muse.ai/",
+      "https://muse.ai/thread/abc123",
+      "https://app.muse.ai/login",
+      "https://meta.com/login",
+      "https://www.meta.com/",
+      "https://accounts.meta.com/oauth",
+      "https://facebook.com/login",
+      "https://www.facebook.com/dialog/oauth",
+    ] {
+      assert_eq!(
+        popup_action(&Url::parse(raw).unwrap()),
+        PopupAction::SameWebview,
+        "{raw}"
+      );
+    }
+  }
+
+  #[test]
+  fn popup_action_sends_external_http_to_system_browser() {
+    for raw in [
+      "https://example.com/",
+      "http://example.com/",
+      "http://muse.ai/",
+      // Look-alike hosts must not count as internal.
+      "https://muse.ai.evil.example/",
+      "https://evilmuse.ai/",
+      "https://notmeta.com/",
+      "https://meta.com.evil.example/",
+      // Userinfo shapes are never navigated to silently.
+      "https://muse.ai@evil.example/",
+      "https://evil@muse.ai/",
+    ] {
+      assert_eq!(
+        popup_action(&Url::parse(raw).unwrap()),
+        PopupAction::ExternalBrowser,
+        "{raw}"
+      );
+    }
+  }
+
+  #[test]
+  fn popup_action_denies_non_http_schemes() {
+    for raw in [
+      "about:blank",
+      "blob:https://muse.ai/550e8400-e29b-41d4-a716-446655440000",
+      "data:text/html,hi",
+      "javascript:alert(1)",
+      "file:///C:/Windows/win.ini",
+    ] {
+      assert_eq!(
+        popup_action(&Url::parse(raw).unwrap()),
+        PopupAction::Deny,
+        "{raw}"
+      );
+    }
   }
 
   #[test]

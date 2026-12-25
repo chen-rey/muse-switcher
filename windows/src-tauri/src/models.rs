@@ -719,7 +719,9 @@ pub struct AppSettings {
   pub download_dir: String,
   #[serde(default)]
   pub webdav: WebDavConfig,
-  #[serde(default = "default_true")]
+  // Fork chen-rey: update checks are opt-in (default off); when enabled
+  // they only query the fork's own GitHub releases, never upstream.
+  #[serde(default)]
   pub auto_check_updates: bool,
   #[serde(default)]
   pub auto_warmup_on_start: bool,
@@ -770,7 +772,7 @@ impl Default for AppSettings {
       skills_watch_dir: String::new(),
       download_dir: String::new(),
       webdav: WebDavConfig::default(),
-      auto_check_updates: true,
+      auto_check_updates: false,
       auto_warmup_on_start: false,
       relay: RelayConfig::default(),
       relay_vault: RelayVaultConfig::default(),
