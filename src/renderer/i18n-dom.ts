@@ -1,9 +1,22 @@
+import { ID_PHRASES_A } from "./i18n-id-a";
+import { ID_PHRASES_B } from "./i18n-id-b";
+import { EN_ID_PHRASES, ID_PHRASES_C } from "./i18n-id-c";
+import { ID_PHRASES_D } from "./i18n-id-d";
+
+const ID_PHRASES: Record<string, string> = { ...ID_PHRASES_A, ...ID_PHRASES_B, ...ID_PHRASES_C, ...ID_PHRASES_D };
+
 /**
- * Comprehensive English UI localization pass for Muse Switcher.
- * Ensures switching Language -> English translates the entire desktop shell
- * (Settings, Sidebar, Subbar, Group Chat, Skills/Plugins, Sync, Modals, Tooltips)
- * while leaving user-authored names, emails, and chat contents untouched.
+ * Comprehensive non-Chinese UI localization pass for Muse Switcher.
+ * English and Korean passes translate the desktop shell while leaving
+ * user-authored names, emails, and chat contents untouched.
  */
+
+import type { ResolvedLang } from "../shared/types";
+import {
+  EXACT_PHRASES_KO,
+  REGEX_RULES_KO,
+  localizeEmbeddedUnitsKo,
+} from "./i18n-dom-ko";
 
 const EXACT_PHRASES: Record<string, string> = {
   // Topbar & navigation tooltips
@@ -615,66 +628,421 @@ function localizeEmbeddedUnits(text: string): string {
   return out;
 }
 
-export function translateZhToEn(raw: string): string {
+const ID_REGEX_RULES: Array<[RegExp, string]> = [
+  // Dynamic notice/error format strings from Rust (manager/relay/updater/etc.)
+  [/^Google Drive Token 无效或已过期[（(]HTTP (.+)[）)]，请更新 Access Token$/, "Token Google Drive tidak valid/kedaluwarsa (HTTP $1); perbarui Access Token"],
+  [/^Google Drive Token 无效或已过期[（(]HTTP (.+)[）)]$/, "Token Google Drive tidak valid/kedaluwarsa (HTTP $1)"],
+  [/^Google Drive Token 无效或权限不足[（(]HTTP (.+)[）)]$/, "Token Google Drive tidak valid/izin kurang (HTTP $1)"],
+  [/^Google Drive 上传文件失败[（(]HTTP (.+)[）)]$/, "Upload file Google Drive gagal (HTTP $1)"],
+  [/^Google Drive 上传文件失败：(.+)$/, "Upload file Google Drive gagal: $1"],
+  [/^Google Drive 列举任务失败[（(]HTTP (.+)[）)]$/, "List tugas Google Drive gagal (HTTP $1)"],
+  [/^Google Drive 列举任务失败：(.+)$/, "List tugas Google Drive gagal: $1"],
+  [/^Google Drive 创建目录失败[（(]HTTP (.+)[）)]$/, "Buat folder Google Drive gagal (HTTP $1)"],
+  [/^Google Drive 创建目录失败：(.+)$/, "Buat folder Google Drive gagal: $1"],
+  [/^Google Drive 归档任务失败[（(]HTTP (.+)[）)]$/, "Arsip tugas Google Drive gagal (HTTP $1)"],
+  [/^Google Drive 归档任务失败：(.+)$/, "Arsip tugas Google Drive gagal: $1"],
+  [/^Google Drive 更新文件失败[（(]HTTP (.+)[）)]$/, "Update file Google Drive gagal (HTTP $1)"],
+  [/^Google Drive 更新文件失败：(.+)$/, "Update file Google Drive gagal: $1"],
+  [/^Google Drive 查询失败[（(]HTTP (.+)[）)]$/, "Query Google Drive gagal (HTTP $1)"],
+  [/^Google Drive 查询失败：(.+)$/, "Query Google Drive gagal: $1"],
+  [/^Google Drive 读取失败：(.+)$/, "Baca Google Drive gagal: $1"],
+  [/^Google Drive 读取文件失败[（(]HTTP (.+)[）)]$/, "Baca file Google Drive gagal (HTTP $1)"],
+  [/^HTTP (.+)，未检测到 Muse 中继服务$/, "HTTP $1, layanan relay Muse tidak terdeteksi"],
+  [/^HTTP 客户端初始化失败[:：]\s*(.+)$/, "Inisialisasi klien HTTP gagal: $1"],
+  [/^Markdown 已保存至 (.+)$/, "Markdown tersimpan ke $1"],
+  [/^Muse Code 已直连切换到 (.+)$/, "Muse Code berpindah langsung ke $1"],
+  [/^Muse Code 已通过本机回环热切到 (.+)[（(]Key 不落盘 \+ 精确用量统计[）)]$/, "Muse Code hot-switch via loopback lokal ke $1 (key tidak disimpan + statistik pemakaian presisi)"],
+  [/^SHA-256 校验通过[（(](.+)[）)]，正在启动安装程序…$/, "Verifikasi SHA-256 lolos ($1), menjalankan installer…"],
+  [/^WebDAV 上传失败[（(]HTTP (.+)[）)]$/, "Upload WebDAV gagal (HTTP $1)"],
+  [/^WebDAV 上传失败：(.+)$/, "Upload WebDAV gagal: $1"],
+  [/^WebDAV 写入失败[（(]HTTP (.+)[）)]$/, "Tulis WebDAV gagal (HTTP $1)"],
+  [/^WebDAV 写入失败：(.+)$/, "Tulis WebDAV gagal: $1"],
+  [/^WebDAV 列举失败：(.+)$/, "List WebDAV gagal: $1"],
+  [/^WebDAV 列举目录失败[（(]HTTP (.+)[）)]$/, "List folder WebDAV gagal (HTTP $1)"],
+  [/^WebDAV 拉取失败[（(]HTTP (.+)[）)]$/, "Tarik WebDAV gagal (HTTP $1)"],
+  [/^WebDAV 拉取失败：(.+)$/, "Tarik WebDAV gagal: $1"],
+  [/^WebDAV 清理 pending 失败[（(]HTTP (.+)[）)]$/, "Bersihkan pending WebDAV gagal (HTTP $1)"],
+  [/^WebDAV 清理 pending 失败：(.+)$/, "Bersihkan pending WebDAV gagal: $1"],
+  [/^WebDAV 认证或路径失败[（(]HTTP (.+)[）)]$/, "Autentikasi/path WebDAV gagal (HTTP $1)"],
+  [/^WebDAV 读取失败[（(]HTTP (.+)[）)]$/, "Baca WebDAV gagal (HTTP $1)"],
+  [/^WebDAV 读取失败：(.+)$/, "Baca WebDAV gagal: $1"],
+  [/^WebDAV 连接失败：(.+)$/, "Koneksi WebDAV gagal: $1"],
+  [/^WebDAV 连接成功[（(]HTTP (.+)[）)]$/, "WebDAV terhubung (HTTP $1)"],
+  [/^WebSocket 握手失败：(.+)$/, "Handshake WebSocket gagal: $1"],
+  [/^上游请求失败[:：]\s*(.+)$/, "Request upstream gagal: $1"],
+  [/^上游重试失败[:：]\s*(.+)$/, "Retry upstream gagal: $1"],
+  [/^下载中断：(.+)$/, "Unduhan terputus: $1"],
+  [/^下载文件不完整[（(]仅 (.+) 字节[）)]$/, "File unduhan tidak lengkap (hanya $1 byte)"],
+  [/^下载更新包失败：(.+)$/, "Unduh paket update gagal: $1"],
+  [/^下载返回 HTTP (.+)$/, "Unduhan mengembalikan HTTP $1"],
+  [/^不支持的工具[:：]\s*(.+)$/, "Tool tidak didukung: $1"],
+  [/^中继服务可用[（(]延迟 (.+)ms，旧版 v1 兼容模式[）)]$/, "Layanan relay tersedia (latensi $1ms, mode kompatibel v1 lama)"],
+  [/^中继服务完全正常[（(]延迟 (.+)ms[）)]，可以扫码配对手机！$/, "Layanan relay normal (latensi $1ms), siap pairing HP via QR!"],
+  [/^中继服务返回异常[（(]HTTP (.+)[）)]$/, "Layanan relay mengembalikan error (HTTP $1)"],
+  [/^代理配置无效[:：]\s*(.+)$/, "Konfigurasi proxy tidak valid: $1"],
+  [/^保存 Markdown 失败：(.+)$/, "Simpan Markdown gagal: $1"],
+  [/^保存共享文件失败：(.+)$/, "Simpan file bersama gagal: $1"],
+  [/^保存图片失败：(.+)$/, "Simpan gambar gagal: $1"],
+  [/^保存失败：(.+)$/, "Simpan gagal: $1"],
+  [/^全局快捷键 (.+) 已被系统或其他应用占用，已恢复原绑定$/, "Hotkey global $1 dipakai sistem/aplikasi lain; binding lama dipulihkan"],
+  [/^公网中继连接失败[（(](.+)[）)]，正在重连…$/, "Koneksi relay publik gagal ($1), menyambung ulang…"],
+  [/^共享库中尚未找到「(.+)」的备份档案，请先执行一次立即备份$/, 'Arsip backup "$1" belum ada di library bersama; jalankan backup sekarang dulu'],
+  [/^共享库路径中存在同名文件冲突：(.+)$/, "Konflik file nama sama di path library bersama: $1"],
+  [/^共享接力库配置无效：(.+)$/, "Konfigurasi library relay bersama tidak valid: $1"],
+  [/^写入临时文件失败[:：]\s*(.+)$/, "Tulis file sementara gagal: $1"],
+  [/^创建临时写入文件失败：(.+)$/, "Buat file tulis sementara gagal: $1"],
+  [/^创建临时安装文件失败：(.+)$/, "Buat file instal sementara gagal: $1"],
+  [/^创建子目录失败：(.+)$/, "Buat subfolder gagal: $1"],
+  [/^创建目录失败[:：]\s*(.+)$/, "Buat folder gagal: $1"],
+  [/^创建账号视图失败：(.+)$/, "Buat tampilan akun gagal: $1"],
+  [/^创建配置目录失败[:：]\s*(.+)$/, "Buat folder konfigurasi gagal: $1"],
+  [/^初始化 HTTP 客户端失败：(.+)$/, "Inisialisasi klien HTTP gagal: $1"],
+  [/^初始化校验客户端失败：(.+)$/, "Inisialisasi klien verifikasi gagal: $1"],
+  [/^删除 pending 文件失败：(.+)$/, "Hapus file pending gagal: $1"],
+  [/^双向加密通道正常[（(]握手 (.+)ms，Header 鉴权已启用[）)]$/, "Kanal terenkripsi dua arah normal (handshake $1ms, autentikasi header aktif)"],
+  [/^双向加密通道正常[（(]握手 (.+)ms，当前为旧版 v1 兼容模式[）)]$/, "Kanal terenkripsi dua arah normal (handshake $1ms, mode kompatibel v1 lama)"],
+  [/^发现 (.+) 个待接力任务$/, "Ditemukan $1 tugas relay menunggu"],
+  [/^启动本机转发失败：(.+)$/, "Mulai forwarding lokal gagal: $1"],
+  [/^安装包 SHA-256 校验失败[（(]期望 (.+)，实际 (.+)[）)]，文件可能被篡改或下载损坏$/, "Verifikasi SHA-256 installer gagal (harap $1, aktual $2); file mungkin diubah/unduhan rusak"],
+  [/^已从目录扫描导入 (.+) 个 Skill$/, "$1 skill diimpor dari scan folder"],
+  [/^已使用系统默认应用打开 (.+)$/, "Dibuka dengan aplikasi default sistem: $1"],
+  [/^已写入 (.+)[（(](.+) 字节[）)]$/, "Ditulis $1 ($2 byte)"],
+  [/^已写入紧急接力包 (.+) 并切到「(.+)」，页面尚未就绪，下次扫描将继续认领$/, 'Paket relay darurat $1 ditulis dan pindah ke "$2"; halaman belum siap, scan berikutnya lanjut mengklaim'],
+  [/^已切换到「(.+)」，但等待页面就绪超时，请确认已登录后重试$/, 'Sudah pindah ke "$1" tapi halaman timeout; pastikan sudah login lalu coba lagi'],
+  [/^已加密上传 (.+) 个账号至 WebDAV$/, "$1 akun diupload terenkripsi ke WebDAV"],
+  [/^已将 (.+) 个账号的记忆与任务档案备份至共享库[（(](.+)[）)]$/, "Memori & arsip tugas $1 akun di-backup ke library bersama ($2)"],
+  [/^已将「(.+)」任务自动接力给「(.+)」(.*)$/, 'Tugas "$1" di-relay otomatis ke "$2"$3'],
+  [/^已将「(.+)」共享记忆注入「(.+)」(.*)$/, 'Memori bersama "$1" disuntikkan ke "$2"$3'],
+  [/^已将「(.+)」挂载到群聊$/, '"$1" dipasang ke grup'],
+  [/^已将「(.+)」的任务接力包写入 emergency-handoff\/pending\/(.+)，暂未找到可用健康接棒账号，待后续扫描自动认领$/, 'Paket relay tugas "$1" ditulis ke emergency-handoff/pending/$2; akun penerus sehat belum ada, scan berikutnya mengklaim otomatis'],
+  [/^已开启 Muse Code 本机回环转发[（(]127\.0\.0\.1:(.+)[）)]$/, "Forwarding loopback lokal Muse Code aktif (127.0.0.1:$1)"],
+  [/^已检测到 Muse Switcher 中继服务 v(.+)[（(](.+)ms，支持 Header 鉴权[）)]$/, "Layanan relay Muse Switcher v$1 terdeteksi ($2ms, mendukung autentikasi header)"],
+  [/^已检测到旧版 v1 中继 Worker[（(](.+)ms，建议执行 npx wrangler deploy 升级至 v2[）)]$/, "Worker relay v1 lama terdeteksi ($1ms); jalankan npx wrangler deploy untuk upgrade ke v2"],
+  [/^已规范化为 (.+)$/, "Dinormalisasi menjadi $1"],
+  [/^序列化失败[:：]\s*(.+)$/, "Serialisasi gagal: $1"],
+  [/^恢复配置失败[:：]\s*(.+)$/, "Pulihkan konfigurasi gagal: $1"],
+  [/^打开保存对话框失败：(.+)$/, "Buka dialog simpan gagal: $1"],
+  [/^打开共享文件失败：(.+)$/, "Buka file bersama gagal: $1"],
+  [/^打开文件失败[:：]\s*(.+)$/, "Buka file gagal: $1"],
+  [/^打开文件夹选择器失败：(.+)$/, "Buka pemilih folder gagal: $1"],
+  [/^扫描紧急文件夹完成：已自动认领并接力 (.+) 个任务，剩余 (.+) 个待处理$/, "Scan folder darurat selesai: $1 tugas diklaim & di-relay, sisa $2 menunggu"],
+  [/^无效的快捷键组合[:：]\s*(.+)$/, "Kombinasi hotkey tidak valid: $1"],
+  [/^无法创建共享库目录：(.+)$/, "Tidak bisa membuat folder library bersama: $1"],
+  [/^无法创建或访问下载目录：(.+)$/, "Tidak bisa membuat/mengakses folder unduhan: $1"],
+  [/^无法启动安装程序：(.+)$/, "Tidak bisa menjalankan installer: $1"],
+  [/^无法监听端口 (.+)：(.+)$/, "Tidak bisa listen port $1: $2"],
+  [/^无法获取官方 SHA-256 校验文件：(.+)$/, "Tidak bisa mengambil file verifikasi SHA-256 resmi: $1"],
+  [/^无法规范化共享库目录：(.+)$/, "Tidak bisa menormalisasi folder library bersama: $1"],
+  [/^无法连接 GitHub Releases：(.+)$/, "Tidak bisa terhubung ke GitHub Releases: $1"],
+  [/^更新 settings\.json 失败[:：]\s*(.+)$/, "Update settings.json gagal: $1"],
+  [/^服务端返回 HTTP (.+)[（(](.+) ms[）)]$/, "Server mengembalikan HTTP $1 ($2 ms)"],
+  [/^未知 Relay 指令：(.+)$/, "Perintah Relay tidak dikenal: $1"],
+  [/^未知方法[:：]\s*(.+)$/, "Metode tidak dikenal: $1"],
+  [/^查询端点返回 HTTP (.+)$/, "Endpoint query mengembalikan HTTP $1"],
+  [/^校验文件边界失败：(.+)$/, "Verifikasi batas file gagal: $1"],
+  [/^校验根目录失败：(.+)$/, "Verifikasi folder root gagal: $1"],
+  [/^校验目录失败：(.+)$/, "Verifikasi folder gagal: $1"],
+  [/^检查更新返回 HTTP (.+)$/, "Cek update mengembalikan HTTP $1"],
+  [/^检测到符号链接[（(]已拒绝越界读写[）)]：(.+)$/, "Symlink terdeteksi (baca/tulis lintas batas ditolak): $1"],
+  [/^检测到非法路径段：(.+)$/, "Segmen path tidak valid terdeteksi: $1"],
+  [/^正在下载 Windows 安装包[（(](.+) MB[）)]…$/, "Mengunduh installer Windows ($1 MB)…"],
+  [/^正在通过系统代理下载 Windows 安装包[（(](.+) MB[）)]…$/, "Mengunduh installer Windows via proxy sistem ($1 MB)…"],
+  [/^渠道「(.+)」下暂无可用成员$/, 'Belum ada anggota tersedia di kanal "$1"'],
+  [/^目标父目录不存在[:：]\s*(.+)$/, "Folder induk tujuan tidak ada: $1"],
+  [/^绑定 (.+) 失败[:：]\s*(.+)$/, "Binding $1 gagal: $2"],
+  [/^网络波动，正在第 (.+) 次重试下载…$/, "Jaringan goyah, mencoba unduh lagi ke-$1…"],
+  [/^自动限额监测：剩余额度 (.+)% ≤ 阈值 (.+)%$/, "Monitor limit otomatis: sisa kuota $1% ≤ ambang $2%"],
+  [/^解密后内容解析失败[:：]\s*(.+)$/, "Parse isi hasil dekripsi gagal: $1"],
+  [/^解析路径失败[:：]\s*(.+)$/, "Parse path gagal: $1"],
+  [/^该版本缺少官方 \.sha256 校验文件[（(]HTTP (.+)[）)]，为保障安全已中止自动安装，请前往 GitHub 手动核对下载$/, "Versi ini tidak punya file verifikasi .sha256 resmi (HTTP $1); instal otomatis dibatalkan demi keamanan, cek unduhan manual di GitHub"],
+  [/^读取 \.sha256 校验文件失败：(.+)$/, "Baca file verifikasi .sha256 gagal: $1"],
+  [/^读取上游响应中断[:：]\s*(.+)$/, "Baca respons upstream terputus: $1"],
+  [/^读取上游响应失败[:：]\s*(.+)$/, "Baca respons upstream gagal: $1"],
+  [/^读取上游流式响应中断[:：]\s*(.+)$/, "Baca respons streaming upstream terputus: $1"],
+  [/^读取共享文件失败：(.+)$/, "Baca file bersama gagal: $1"],
+  [/^读取响应失败[:：]\s*(.+)$/, "Baca respons gagal: $1"],
+  [/^读取备份失败[:：]\s*(.+)$/, "Baca backup gagal: $1"],
+  [/^读取文件信息失败[:：]\s*(.+)$/, "Baca info file gagal: $1"],
+  [/^读取文件大小失败[:：]\s*(.+)$/, "Baca ukuran file gagal: $1"],
+  [/^读取文件失败[:：]\s*(.+)$/, "Baca file gagal: $1"],
+  [/^读取文件属性失败[:：]\s*(.+)$/, "Baca atribut file gagal: $1"],
+  [/^路径不存在[:：]\s*(.+)$/, "Path tidak ada: $1"],
+  [/^远端响应体超过 (.+)KB 安全上限$/, "Body respons remote melebihi batas aman $1KB"],
+  [/^连接失败[:：]\s*(.+)$/, "Koneksi gagal: $1"],
+  [/^连接成功[（(](.+)ms[）)]，拉取到 (.+) 个模型$/, "Terhubung ($1ms), $2 model diambil"],
+  [/^连接成功[（(](.+)ms[）)]，未返回模型列表$/, "Terhubung ($1ms), daftar model tidak dikembalikan"],
+  [/^连接正常[（(]HTTP (.+) · (.+) ms[）)]$/, "Koneksi normal (HTTP $1 · $2 ms)"],
+  [/^长图已保存至 (.+)$/, "Gambar panjang tersimpan ke $1"],
+  [/^[（(]归档至 done\/ 稍后重试：(.+)[）)]$/, "(Arsip ke done/ coba lagi nanti: $1)"],
+  [/^当前\s*v([\d.]+)$/, "Saat ini v$1"],
+  [/^当前版本\s*v([\d.]+)$/, "Saat ini v$1"],
+  [/^最新\s*v([\d.]+)$/, "Terbaru v$1"],
+  [/^安装包约\s*(.+)$/, "Installer ~$1"],
+  [/^知识与技能\s*\((\d+)\)$/, "Pengetahuan & Skill ($1)"],
+  [/^群聊技能\s*\((\d+)\)$/, "Skill Grup ($1)"],
+  [/^配置插件[：:]\s*(.+)$/, "Konfigurasi Plugin: $1"],
+  [/^●\s*局域网服务运行中\s*\(端口\s*(\d+)\)$/, "● Relay LAN Jalan (Port $1)"],
+  [/^(\d+)\s*个账号等待确认[：:]\s*(.+)$/, "$1 akun menunggu persetujuan: $2"],
+  [/^(\d+)\s*人$/, "$1 anggota"],
+  [/^(\d+)\s*跳$/, "$1 lompatan"],
+  [/^(\d+)\s*条消息\s*·\s*(.+)$/, "$1 pesan · $2"],
+  [/^(\d+)\s*个技能已启用$/, "$1 skill aktif"],
+  [/^(\d+)\s*成员$/, "$1 anggota"],
+  [/^(\d+)\s*群聊\s*·\s*(\d+)\s*外部成员$/, "$1 grup · $2 eksternal"],
+  [/^自动选号:\s*(.+)$/, "Rute otomatis: $1"],
+  [/^当前已是最新版本\s*[（(]?\s*v?([\d.]+)\s*[）)]?$/, "Sudah versi terbaru (v$1)"],
+  [/^发现新版本\s*v?([\d.]+).*$/, "Versi baru v$1 tersedia"],
+  [/^正在更新至\s*v?([\d.]+).*$/, "Memperbarui ke v$1, aplikasi restart otomatis…"],
+  [/^已完成全部\s*(\d+)\s*个账号的额度与状态同步$/, "Kuota & status $1 akun tersinkron"],
+  [/^已清空旧会话并为「(.+)」导入\s*(\d+)\s*条 Cookie$/, 'Sesi dibersihkan, $2 cookie diimpor untuk "$1"'],
+  [/^已删除账号「(.+)」$/, 'Akun "$1" dihapus'],
+  [/^已清理「(.+)」会话数据，请重新登录$/, 'Sesi "$1" dibersihkan — login lagi'],
+  [/^已复制\s*(\d+)\s*条 Cookie[（(]([^）)]+)[）)]$/, "$1 cookie tersalin ($2)"],
+  [/^已切换至额度最充裕的「(.+)」$/, 'Pindah ke akun kuota terbanyak "$1"'],
+  [/^已保存常用指令「(.+)」$/, 'Prompt cepat "$1" tersimpan'],
+  [/^已导出\s*(\d+)\s*段对话至\s*(.+)$/, "$1 pesan diekspor ke $2"],
+  [/^已导入\s*(\d+)\s*个 SKILL\.md$/, "$1 file SKILL.md diimpor"],
+  [/^已导出\s*(.+)$/, "Diekspor $1"],
+  [/^已保存插件「(.+)」配置$/, 'Konfigurasi plugin "$1" tersimpan'],
+  [/^已安装插件「(.+)」$/, 'Plugin "$1" terpasang'],
+  [/^已导出插件「(.+)」$/, 'Plugin "$1" diekspor'],
+  [/^已卸载插件「(.+)」$/, 'Plugin "$1" dicopot'],
+  [/^已加密导出\s*(\d+)\s*个账号$/, "$1 akun diekspor terenkripsi"],
+  [/^增量导入完成[：:]新增\s*(\d+)\s*个账号、(\d+)\s*个技能$/, "Impor selesai: +$1 akun, +$2 skill"],
+  [/^正在检查更新.*$/, "Mengecek update…"],
+  [/^检查更新失败[：:]\s*(.+)$/, "Cek update gagal: $1"],
+  [/^新版本\s*v([\d.]+)$/, "Baru v$1"],
+  [/^更新中\s*(\d+)%$/, "Memperbarui $1%"],
+  [/^剩余\s*(\d+)\s*天$/, "Sisa $1 hari"],
+  [/^剩余\s*(\d+)\s*小时$/, "Sisa $1 jam"],
+  [/^(\d+)\s*天$/, "$1 hari"],
+  [/^(\d+)\s*小时$/, "$1 jam"],
+  [/^免费版\s*[·•]?\s*(\d+)%$/, "Gratis $1%"],
+  [/^专业版\s*[·•]?\s*(\d+)%$/, "Pro $1%"],
+  [/^已使用\s*(\d+)%$/, "Terpakai $1%"],
+  [/^周限额重置时间[：:]\s*(.+)$/, "Reset mingguan: $1"],
+  [/^(\d+)\s*账号\s*·\s*(\d+)\s*已预热$/, "$1 akun · $2 warm"],
+  [/^(\d+)\s*账号$/, "$1 akun"],
+  [/^正在呈现「(.+)」的独立 Muse 会话容器…$/, 'Memuat ruang Muse terisolasi untuk "$1"…'],
+  [/^「(.+)」等待确认\s*\/\s*批准$/, '"$1" menunggu persetujuan'],
+  [/^已释放\s*(\d+)\s*个后台容器内存$/, "$1 WebView latar dibebaskan"],
+  [/^暂无可释放的后台容器$/, "Tidak ada WebView latar idle untuk dibebaskan"],
+  [/^已发送「(.+)」$/, 'Terkirim "$1"'],
+  [/^(\d+)\s*个账号等待确认\/批准$/, "$1 akun menunggu persetujuan"],
+  // Dynamic template strings (bi with interpolation), translated from English.
+  [/^已汇总\s*(.+?)\s*个成品素材$/, "$1 hasil media terkumpul"],
+  [/^无法确认\s*(.+?)\s*的源会话地址，为防串台未自动回传（结果已复制到剪贴板）$/, "Tidak bisa verifikasi thread asal $1 — hasil disalin ke clipboard"],
+  [/^(.+?)\s*已切换话题，为防串台未自动回传（结果已复制到剪贴板，请切回原会话粘贴）$/, "$1 sudah ganti topik — balasan disalin ke clipboard, tempel di chat asal"],
+  [/^回传给\s*(.+?)\s*失败：(.+)$/, "Gagal membalas ke $1: $2"],
+  [/^本机桥接已自动执行\s*(.+?)\s*并回传给\s*(.+)$/, "Local Bridge menjalankan $1 untuk $2"],
+  [/^本机桥接执行失败：(.*)$/, "Local Bridge gagal: $1"],
+  [/^完成\s*(\d+)\/(\d+)\s*·\s*进行中\s*(\d+)$/, "$1/$2 selesai · $3 berjalan"],
+  [/^生产线已启动：已加入\s*(\d+)\s*条任务排队派发$/, "Pipeline dimulai: $1 tugas antre"],
+  [/^生产线已完成\s*·\s*(\d+)\/(\d+)\s*·\s*点击收割$/, "Pipeline selesai · $1/$2 · Lihat"],
+  [/^生产线已暂停\s*·\s*(\d+)\/(\d+)\s*完成$/, "Pipeline dijeda · $1/$2 selesai"],
+  [/^生产线运行中\s*·\s*(\d+)\/(\d+)\s*完成（(\d+)\s*进行中）$/, "Pipeline berjalan · $1/$2 selesai ($3 aktif)"],
+  [/^生产线已停止\s*·\s*(\d+)\s*条已取消$/, "Pipeline dihentikan · $1 dibatalkan"],
+  [/^生产线结束\s*·\s*(\d+)\/(\d+)\s*完成（(\d+)\s*失败）$/, "Pipeline tuntas · $1/$2 ($3 gagal)"],
+  [/^(\d+)\s*个账号等待确认\/批准$/, "$1 akun menunggu persetujuan"],
+  [/^视频额度冷却中，剩余\s*(.+)$/, "Cooldown kuota video, sisa $1"],
+  [/^视频冷却\s*(.+)$/, "Cooldown video $1"],
+  [/^冷却\s*(\d+)$/, "Cooldown $1"],
+  [/^桌面快发与截屏直投\s*\(全局热键\s*(.+)\)$/, "Kirim Cepat & Screenshot (Hotkey Global $1)"],
+  [/^生产线\s*(\d+)\/(\d+)$/, "Pipeline $1/$2"],
+  [/^自动审批\s*(\d+)\s*次$/, "Auto-approve $1x"],
+  [/^未找到包含「(.+)」的群聊消息$/, "Tidak ada pesan cocok dengan \"$1\""],
+  [/^命中\s*(\d+)\s*\/\s*(\d+)\s*条$/, "Cocok $1 / $2"],
+  [/^一键生成高清分享长图\s*\((.+)⇧S\)$/, "Ekspor gambar panjang ($1Shift+S)"],
+  [/^(.+?)\s*等待手动授权确认，点击前往处理$/, "$1 menunggu persetujuan — klik untuk membuka"],
+  [/^待同步\s*(\d+)$/, "$1 belum sinkron"],
+  [/^已同步\s*(\d+)\s*个号$/, "Tersinkron ke $1 akun"],
+  [/^已登记\s*(\d+)\s*个账号的连接器备忘$/, "Memo konektor $1 akun"],
+  [/^占 Token 的\s*([\d.]+)%\s*·\s*(\d+)\s*个账号\s*·\s*额度增量 \+([\d.]+)%$/, "$1% token · $2 akun · Kuota +$3%"],
+  [/^占 Token 的\s*([\d.]+)%\s*·\s*(\d+)\/(\d+)\s*次精确$/, "$1% token · $2/$3 presisi"],
+  [/^当前复用 WebDAV：(.+)$/, "Memakai WebDAV: $1"],
+  [/^上次备份：(.+?)\s*·\s*上次扫描：(.+)$/, "Cadangan terakhir: $1 · Pindai terakhir: $2"],
+  [/^已备\s*(.+)$/, "Sudah $1"],
+  [/^每\s*(\d+)\s*分钟$/, "Tiap $1 menit"],
+  [/^剩余\s*([\d.]+)%$/, "Sisa $1%"],
+  [/^已收藏的共享空间（(\d+)）$/, "Shared Spaces Tersimpan ($1)"],
+  [/^最近\s*(\d+)\s*条（共\s*(\d+)\s*条）$/, "Terbaru $1 (dari $2)"],
+  [/^全部消息（(\d+)）$/, "Semua Pesan ($1)"],
+  [/^已省略更早的\s*(\d+)\s*条$/, "$1 pesan lama dilewati"],
+  [/^受 10,000px 高度上限限制省略后续\s*(\d+)\s*条$/, "$1 dilewati karena batas tinggi 10.000px"],
+  [/^实际导出\s*(\d+)\s*\/\s*(\d+)\s*条消息（(.+)），长图内已标注截断说明。$/, "Diekspor $1 dari $2 pesan ($3). Pemotongan ditandai di gambar."],
+  [/^完整包含\s*(\d+)\s*条消息（(.+)）$/, "Berisi semua $1 pesan ($2)"],
+  [/^还有\s*(\d+)\s*个账号尚未打开，打开后即可纳入扫描：$/, "$1 akun belum dibuka — buka agar ikut dipindai:"],
+  [/^已扫描\s*(\d+)\s*\/\s*(\d+)\s*个账号$/, "Dipindai $1 / $2 akun"],
+  [/^检测到\s*(\d+)\s*条定时任务$/, "$1 tugas terjadwal terdeteksi"],
+  [/^已解析\s*(\d+)\s*条$/, "$1 terurai"],
+  [/^参与生产的账号池（已登录\s*(\d+)\s*个）$/, "Pool Akun ($1 sudah login)"],
+  [/^重试失败\/取消\s*\((\d+)\)$/, "Coba Lagi ($1)"],
+  [/^任务队列\s*\((\d+)\)$/, "Antrean Tugas ($1)"],
+  [/^成品画廊\s*\((\d+)\)$/, "Galeri Hasil ($1)"],
+  [/^批量下载\s*\((\d+)\)$/, "Unduh Semua ($1)"],
+  [/^已套用「(.+)」场景模板$/, "Template \"$1\" diterapkan"],
+  [/^已采纳「(.+)」的回复为下一轮基准$/, "Balasan \"$1\" dipakai sebagai acuan ronde berikut"],
+  [/^已提取\s*(\d+)\s*条 Prompt 送入生产线$/, "$1 prompt dimuat ke Pipeline"],
+  [/^已换号为「(.+)」补发$/, "Dialihkan ke \"$1\""],
+  [/^已填入「(.+)」$/, "\"$1\" terisi"],
+  [/^已套用模板「(.+)」（指挥官模式与角色分工已就绪）$/, "Template \"$1\" diterapkan"],
+  [/^导出失败：(.+)$/, "Ekspor gagal: $1"],
+  [/^将把当前\s*(\d+)\s*条历史压缩为摘要写入「共享上下文」，并清空当前消息流以保持轻快。是否继续？$/, "Padatkan $1 pesan jadi ringkasan ke Konteks Bersama dan kosongkan feed agar tetap ringan?"],
+  [/^（(\d+)\s*个因同代理并发上限跳过）$/, " ($1 dilewati karena batas proxy sama)"],
+  [/^已预热本群\s*(\d+)\s*个账号容器(.*)$/, "$1 akun grup dihangatkan$2"],
+  [/^已从「(.+)」收录\s*(\d+)\s*项能力$/, "$2 kemampuan diimpor dari $1"],
+  [/^已收录\s*(\d+)\s*项共享能力$/, "$1 kemampuan bersama diimpor"],
+  [/^已将\s*(\d+)\s*项能力同步指令填入目标账号输入框，确认后发送即可$/, "$1 kemampuan terisi di kotak pesan akun tujuan"],
+  [/^已将「(.+)」同步指令填入目标账号输入框$/, "Prompt sinkron \"$1\" terisi di akun tujuan"],
+  [/^已设置共享目录：(.+)$/, "Folder Vault diatur: $1"],
+  [/^已更新全局快发快捷键为\s*(.+)$/, "Hotkey global diperbarui ke $1"],
+  [/^已恢复默认快捷键\s*(.+)$/, "Hotkey direset ke $1"],
+  [/^(.+?)\s*已切换话题，已取消执行本机操作以防串台，请切回原会话$/, "$1 sudah ganti topik — eksekusi tool lokal dibatalkan agar tidak bocor antar-chat"],
+  [/^已执行\s*(.+?)\s*并自动回传给\s*(.+)$/, "$1 dieksekusi & hasil dikirim ke $2"],
+  [/^执行失败（已回传错误信息）：(.*)$/, "Gagal (error dikirim ke Muse): $1"],
+  [/^已填入\s*(.+?)\s*并写入截图到剪贴板，按 ⌘\/Ctrl\+V 粘贴后发送$/, "Siap di $1 — tekan ⌘/Ctrl+V untuk tempel screenshot"],
+  [/^已投递至\s*(.+)$/, "Terkirim ke $1"],
+  [/^已触发\s*(\d+)\s*个素材下载（请到顶部下载图标或系统下载目录查看）$/, "$1 unduhan dimulai"],
+  [/^账号「(.+)」已在使用相同代理。确定要让多个账号共用同一出口吗？$/, "Akun \"$1\" sudah memakai proxy ini. Tetap berbagi jalur keluar yang sama?"],
+  [/^已将「(.+)」钉到群聊顶栏$/, "\"$1\" disematkan ke grup"],
+  [/^已完成\s*(\d+)\s*个账号容器预热$/, "$1 kontainer akun dihangatkan"],
+  [/^已保存端口\s*(\d+)$/, "Port $1 tersimpan"],
+  [/^已将「(.+)」同步到群聊室外部成员$/, "\"$1\" tersinkron ke agent Group Chat"],
+  [/^疑似假死\s*(\d+)s$/, "Macet? $1d"],
+  [/^派发中\s*(\d+)s$/, "Mengirim $1d"],
+  [/^干活中\s*(\d+)s$/, "Bekerja $1d"],
+  [/^有\s*(\d+)\s*个账号等待确认，展开侧栏查看$/, "$1 akun menunggu persetujuan, buka sidebar"],
+  [/^展开 \/ 收起侧栏\s*\((.+)\)$/, "Buka / Tutup Sidebar ($1)"],
+  [/^页面缩放：\s*(\d+)%$/, "Zoom: $1%"],
+  [/^(.+?)（点击填入，Shift\+点击直接发送）$/, "$1 (klik untuk isi, Shift+klik kirim langsung)"],
+  [/^已填入\s*(.+?)\s*到 Muse 输入框$/, "Terisi di kotak pesan Muse: $1"],
+];
+
+export function translateZhToId(raw: string): string {
+  if (!raw || !/[\u4e00-\u9fff]/.test(raw)) return raw;
+  const trimmed = raw.trim();
+  if (!trimmed) return raw;
+  const exact = ID_PHRASES[trimmed];
+  if (exact) return raw.replace(trimmed, exact);
+  for (const [pattern, replacement] of ID_REGEX_RULES) {
+    if (pattern.test(trimmed)) return raw.replace(trimmed, trimmed.replace(pattern, replacement));
+  }
+  // Fall back to English rather than leaving Mandarin in the Indonesian UI.
+  return translateZhToEn(raw);
+}
+
+function translateZhWithTables(
+  raw: string,
+  exactTable: Record<string, string>,
+  regexRules: Array<[RegExp, string, boolean?]>,
+  localizeUnits: (text: string) => string,
+  localizeRegexCaptures = true
+): string {
   if (!raw || !/[\u4e00-\u9fff]/.test(raw)) return raw;
   const trimmed = raw.trim();
   if (!trimmed) return raw;
 
-  const exact = EXACT_PHRASES[trimmed];
+  const exact = exactTable[trimmed];
   if (exact) {
-    return raw.replace(trimmed, exact);
+    return raw.replace(trimmed, () => exact);
   }
-  for (const [pattern, replacement] of REGEX_RULES) {
+  for (const [pattern, replacement, translateUnits = localizeRegexCaptures] of regexRules) {
     if (pattern.test(trimmed)) {
-      const replaced = localizeEmbeddedUnits(trimmed.replace(pattern, replacement));
-      return raw.replace(trimmed, replaced);
+      const translated = trimmed.replace(pattern, replacement);
+      const replaced = translateUnits ? localizeUnits(translated) : translated;
+      return raw.replace(trimmed, () => replaced);
     }
   }
-  const unitPass = localizeEmbeddedUnits(trimmed);
+  const unitPass = localizeUnits(trimmed);
   if (unitPass !== trimmed) {
-    return raw.replace(trimmed, unitPass);
+    return raw.replace(trimmed, () => unitPass);
   }
+  return raw;
+}
+
+export function translateZhToEn(raw: string): string {
+  return translateZhWithTables(raw, EXACT_PHRASES, REGEX_RULES, localizeEmbeddedUnits);
+}
+
+export function translateZhToKo(raw: string): string {
+  // Preserve interpolated account names, paths and other user data unless the rule
+  // explicitly captures a date or quota duration that should be localized.
+  return translateZhWithTables(raw, EXACT_PHRASES_KO, REGEX_RULES_KO, localizeEmbeddedUnitsKo, false);
+}
+
+export function translateZhForLang(raw: string, lang: ResolvedLang): string {
+  if (lang === "en-US") return translateZhToEn(raw);
+  if (lang === "id-ID") return translateZhToId(raw);
+  if (lang === "ko-KR") return translateZhToKo(raw);
   return raw;
 }
 
 const SKIP_TAGS = new Set(["SCRIPT", "STYLE", "TEXTAREA", "CODE", "PRE"]);
 
-export function pickLocalizedReleaseNotes(raw: string, lang: "zh-CN" | "en-US"): string {
+export function pickLocalizedReleaseNotes(raw: string, lang: ResolvedLang): string {
   const text = (raw || "").trim();
   if (!text) return "";
   const enMatch = text.match(/(?:^|\n)#{1,3}\s*English\s*\n([\s\S]*?)(?=\n#{1,3}\s|$)/i);
   const zhMatch = text.match(/(?:^|\n)#{1,3}\s*中文\s*\n([\s\S]*?)(?=\n#{1,3}\s|$)/);
+  const koMatch = text.match(/(?:^|\n)#{1,3}\s*(?:한국어|Korean)\s*\n([\s\S]*?)(?=\n#{1,3}\s|$)/i);
   if (lang === "en-US" && enMatch?.[1]?.trim()) return enMatch[1].trim();
+  if (lang === "ko-KR" && koMatch?.[1]?.trim()) return koMatch[1].trim();
+  if (lang === "ko-KR" && enMatch?.[1]?.trim()) return enMatch[1].trim();
+  if (lang === "id-ID" && enMatch?.[1]?.trim()) return enMatch[1].trim();
   if (lang === "zh-CN" && zhMatch?.[1]?.trim()) return zhMatch[1].trim();
   return text;
 }
 
-export function applyEnglishDomPass(root: HTMLElement): void {
+const EN_TO_ID: Record<string, string> = { ...EN_ID_PHRASES };
+for (const [zh, en] of Object.entries(EXACT_PHRASES)) {
+  const id = ID_PHRASES[zh];
+  if (id && en && !(en in EN_TO_ID)) EN_TO_ID[en] = id;
+}
+
+function translateEnToId(raw: string): string {
+  const trimmed = raw.trim();
+  const exact = EN_TO_ID[trimmed];
+  return exact ? raw.replace(trimmed, exact) : raw;
+}
+
+export function applyLocaleDomPass(root: HTMLElement, lang: ResolvedLang): void {
+  if (lang === "zh-CN") return;
+  const translate = lang === "id-ID"
+    ? (v: string) => (/[\u4e00-\u9fff]/.test(v) ? translateZhToId(v) : translateEnToId(v))
+    : lang === "ko-KR" ? translateZhToKo : translateZhToEn;
+
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   let node: Node | null = walker.nextNode();
   while (node) {
     const parent = node.parentElement;
     if (parent && !SKIP_TAGS.has(parent.tagName) && !parent.closest('[data-no-i18n="1"]')) {
       const val = node.nodeValue;
-      if (val && /[\u4e00-\u9fff]/.test(val)) {
-        const next = translateZhToEn(val);
+      if (val && (/[\u4e00-\u9fff]/.test(val) || lang === "id-ID")) {
+        const next = translate(val);
         if (next !== val) node.nodeValue = next;
       }
     }
     node = walker.nextNode();
   }
 
-  root.querySelectorAll<HTMLElement>("[placeholder], [title]").forEach((el) => {
+  root.querySelectorAll<HTMLElement>("[placeholder], [title], [aria-label]").forEach((el) => {
     if (el.closest('[data-no-i18n="1"]')) return;
-    const ph = el.getAttribute("placeholder");
-    if (ph && /[\u4e00-\u9fff]/.test(ph)) {
-      const next = translateZhToEn(ph);
-      if (next !== ph) el.setAttribute("placeholder", next);
-    }
-    const title = el.getAttribute("title");
-    if (title && /[\u4e00-\u9fff]/.test(title)) {
-      const next = translateZhToEn(title);
-      if (next !== title) el.setAttribute("title", next);
+    for (const attr of ["placeholder", "title", "aria-label"]) {
+      const value = el.getAttribute(attr);
+      if (!value || (!/[\u4e00-\u9fff]/.test(value) && lang !== "id-ID")) continue;
+      const next = translate(value);
+      if (next !== value) el.setAttribute(attr, next);
+
     }
   });
+}
+
+/** @deprecated Use applyLocaleDomPass(root, "en-US") */
+export function applyEnglishDomPass(root: HTMLElement): void {
+  applyLocaleDomPass(root, "en-US");
+}
+
+/** Fork chen-rey alias kept for existing callers. */
+export function applyLocalizedDomPass(root: HTMLElement, lang: ResolvedLang): void {
+  applyLocaleDomPass(root, lang);
 }

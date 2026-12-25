@@ -693,6 +693,8 @@ pub struct WindowBounds {
 pub struct AppSettings {
   #[serde(default = "default_system")]
   pub theme: String,
+  #[serde(default = "default_language")]
+  pub language: String,
   #[serde(default = "default_true")]
   pub minimize_to_tray: bool,
   #[serde(default = "default_shortcut")]
@@ -717,7 +719,9 @@ pub struct AppSettings {
   pub download_dir: String,
   #[serde(default)]
   pub webdav: WebDavConfig,
-  #[serde(default = "default_true")]
+  // Fork chen-rey: update checks are opt-in (default off); when enabled
+  // they only query the fork's own GitHub releases, never upstream.
+  #[serde(default)]
   pub auto_check_updates: bool,
   #[serde(default)]
   pub auto_warmup_on_start: bool,
@@ -733,6 +737,10 @@ pub struct AppSettings {
 
 fn default_system() -> String {
   "system".to_string()
+}
+fn default_language() -> String {
+  // Fork chen-rey: Bahasa Indonesia is the default UI language.
+  "id-ID".to_string()
 }
 fn default_shortcut() -> String {
   "CommandOrControl+Shift+M".to_string()
@@ -751,6 +759,7 @@ impl Default for AppSettings {
   fn default() -> Self {
     Self {
       theme: default_system(),
+      language: default_language(),
       minimize_to_tray: true,
       global_shortcut: default_shortcut(),
       quick_send_hotkey: default_quick_send_hotkey(),
@@ -763,7 +772,7 @@ impl Default for AppSettings {
       skills_watch_dir: String::new(),
       download_dir: String::new(),
       webdav: WebDavConfig::default(),
-      auto_check_updates: true,
+      auto_check_updates: false,
       auto_warmup_on_start: false,
       relay: RelayConfig::default(),
       relay_vault: RelayVaultConfig::default(),
@@ -1046,7 +1055,7 @@ pub struct MuseStoreFile {
   pub muse_code_providers: Vec<MuseCodeProviderRecord>,
   #[serde(default)]
   pub active_muse_code_provider_id: Option<String>,
-  #[serde(default = "default_true_bool")]
+  #[serde(default)]
   pub muse_code_proxy_enabled: bool,
   #[serde(default = "default_muse_code_proxy_port")]
   pub muse_code_proxy_port: u16,
@@ -1238,36 +1247,110 @@ pub fn default_quick_prompts() -> Vec<QuickPromptRecord> {
   vec![
     QuickPromptRecord {
       id: "qp-summary".into(),
-      label: "总结要点".into(),
-      content: "请将上述内容提炼为 3~5 条核心结论，并列出下一步行动项：".into(),
+      label: "Ringkasan Poin".into(),
+      content: "Ringkas isi di atas jadi 3–5 kesimpulan inti, lalu daftar langkah berikutnya:".into(),
     },
     QuickPromptRecord {
       id: "qp-verify".into(),
-      label: "核查来源".into(),
-      content: "请逐条核查上述结论中的关键事实与数据来源，标出不确定项：".into(),
+      label: "Cek Sumber".into(),
+      content: "Cek satu-satu fakta kunci dan sumber data kesimpulan di atas, tandai yang belum pasti:".into(),
     },
     QuickPromptRecord {
       id: "qp-table".into(),
-      label: "转成表格".into(),
-      content: "请把上述信息整理为结构化 Markdown 对比表格，突出差异与结论：".into(),
+      label: "Jadi Tabel".into(),
+      content: "Susun info di atas jadi tabel perbandingan Markdown terstruktur, tonjolkan perbedaan dan kesimpulan:".into(),
     },
     QuickPromptRecord {
       id: "qp-continue".into(),
-      label: "继续深入".into(),
-      content: "请顺着当前思路继续展开细节，补充可执行方案与潜在风险：".into(),
+      label: "Lanjut Mendalam".into(),
+      content: "Lanjutkan alur pikir ini lebih detail, tambah rencana yang bisa dikerjakan dan risiko potensial:".into(),
     },
   ]
+}
+
+/// Migrasi prompt cepat bawaan lama (Mandarin, dari instalasi upstream)
+/// ke versi Indonesia fork ini. Hanya record yang id + label + isi-nya
+/// persis sama dengan bawaan lama yang diganti; prompt kustom dan bawaan
+/// yang sudah diedit pengguna tidak disentuh.
+pub fn migrate_legacy_quick_prompts(prompts: &mut [QuickPromptRecord]) {
+  // (id, label lama, isi lama, label Indonesia, isi Indonesia)
+  const LEGACY: &[(&str, &str, &str, &str, &str)] = &[
+    (
+      "qp-summary",
+      "总结要点",
+      "请将上述内容提炼为 3~5 条核心结论，并列出下一步行动项：",
+      "Ringkasan Poin",
+      "Ringkas isi di atas jadi 3–5 kesimpulan inti, lalu daftar langkah berikutnya:",
+    ),
+    (
+      "qp-summary",
+      "总结要点",
+      "请将以上内容提炼为 3~5 条核心结论，并列出下一步行动建议。",
+      "Ringkasan Poin",
+      "Ringkas isi di atas jadi 3–5 kesimpulan inti, lalu daftar langkah berikutnya:",
+    ),
+    (
+      "qp-verify",
+      "核查来源",
+      "请逐条核查上述结论中的关键事实与数据来源，标出不确定项：",
+      "Cek Sumber",
+      "Cek satu-satu fakta kunci dan sumber data kesimpulan di atas, tandai yang belum pasti:",
+    ),
+    (
+      "qp-verify",
+      "核查来源",
+      "请核查上述结论的关键事实、数据与原始来源，标注存疑之处。",
+      "Cek Sumber",
+      "Cek satu-satu fakta kunci dan sumber data kesimpulan di atas, tandai yang belum pasti:",
+    ),
+    (
+      "qp-table",
+      "转成表格",
+      "请把上述信息整理为结构化 Markdown 对比表格，突出差异与结论：",
+      "Jadi Tabel",
+      "Susun info di atas jadi tabel perbandingan Markdown terstruktur, tonjolkan perbedaan dan kesimpulan:",
+    ),
+    (
+      "qp-table",
+      "转成表格",
+      "请将以上信息整理成结构清晰的 Markdown 对比表格，突出核心差异。",
+      "Jadi Tabel",
+      "Susun info di atas jadi tabel perbandingan Markdown terstruktur, tonjolkan perbedaan dan kesimpulan:",
+    ),
+    (
+      "qp-continue",
+      "继续深入",
+      "请顺着当前思路继续展开细节，补充可执行方案与潜在风险：",
+      "Lanjut Mendalam",
+      "Lanjutkan alur pikir ini lebih detail, tambah rencana yang bisa dikerjakan dan risiko potensial:",
+    ),
+    (
+      "qp-deep",
+      "继续深入",
+      "请基于刚才的结论继续深入分析底层原因、潜在风险与可执行方案。",
+      "Lanjut Mendalam",
+      "Lanjutkan alur pikir ini lebih detail, tambah rencana yang bisa dikerjakan dan risiko potensial:",
+    ),
+  ];
+  for prompt in prompts.iter_mut() {
+    if let Some((_, _, _, label_id, content_id)) = LEGACY.iter().find(|(id, label, content, _, _)| {
+      prompt.id == *id && prompt.label == *label && prompt.content == *content
+    }) {
+      prompt.label = (*label_id).into();
+      prompt.content = (*content_id).into();
+    }
+  }
 }
 
 pub fn default_skills(ts: i64) -> Vec<SkillRecord> {
   vec![
     SkillRecord {
       id: "skill-research-brief".into(),
-      name: "深度调研简报".into(),
+      name: "Brief Riset Mendalam".into(),
       slug: "research-brief".into(),
-      description: "先给结论，再按事实、数据来源、竞品对比、风险与建议分节输出。".into(),
-      category: "调研分析".into(),
-      content: "# 深度调研简报规范\n- 开篇先给出 3 句以内的核心结论。\n- 区分【已核实事实】与【合理推断】，关键结论标注来源或依据。\n- 至少列出 2 条反面观点或潜在风险。\n- 结尾附带可执行的下一步行动清单。".into(),
+      description: "Kesimpulan dulu, lalu fakta, sumber data, perbandingan kompetitor, risiko, dan saran.".into(),
+      category: "Riset & Analisis".into(),
+      content: "# Aturan Brief Riset Mendalam\n- Awali dengan kesimpulan inti maksimal 3 kalimat.\n- Bedakan [fakta terverifikasi] dan [inferensi wajar]; kesimpulan kunci cantumkan sumber/dasarnya.\n- Sebutkan minimal 2 pandangan berlawanan atau risiko potensial.\n- Tutup dengan daftar langkah berikutnya yang bisa dikerjakan.".into(),
       enabled: true,
       scope: "global".into(),
       source_path: None,
@@ -1276,11 +1359,11 @@ pub fn default_skills(ts: i64) -> Vec<SkillRecord> {
     },
     SkillRecord {
       id: "skill-code-reviewer".into(),
-      name: "严格代码评审".into(),
+      name: "Review Kode Ketat".into(),
       slug: "code-reviewer".into(),
-      description: "按 P0/P1/P2 优先级定位安全漏洞、并发竞态与边界缺陷并给出最小修复补丁。".into(),
-      category: "研发工程".into(),
-      content: "# 严格代码评审清单\n- 按 P0（阻断/安全）、P1（逻辑缺陷/性能）、P2（可维护性）分级。\n- 重点核查空值边界、并发锁、鉴权越权、错误吞没与资源泄漏。\n- 每条问题给出具体代码位置与最小可行修复方案。".into(),
+      description: "Temukan celah keamanan, race condition, dan cacat kasus tepi per prioritas P0/P1/P2, beri patch perbaikan minimal.".into(),
+      category: "Teknik".into(),
+      content: "# Checklist Review Kode Ketat\n- Klasifikasi P0 (penghambat/keamanan), P1 (cacat logika/performa), P2 (keterawatan).\n- Fokus cek batas nilai kosong, kunci konkurensi, eskalasi izin, error yang ditelan, dan kebocoran resource.\n- Tiap masalah beri lokasi kode persis dan perbaikan minimal yang layak.".into(),
       enabled: true,
       scope: "global".into(),
       source_path: None,
@@ -1288,12 +1371,12 @@ pub fn default_skills(ts: i64) -> Vec<SkillRecord> {
       updated_at_ms: ts,
     },
     SkillRecord {
-      id: "skill-concise-cn".into(),
-      name: "精炼中文表达".into(),
-      slug: "concise-cn".into(),
-      description: "去除空话与客套，直击要点，优先使用短句与结构化列表。".into(),
-      category: "写作排版".into(),
-      content: "# 精炼表达约束\n- 禁止开场寒暄和复述问题。\n- 优先用编号列表与 Markdown 表格表达复杂信息。\n- 若问题存在关键前提缺失，先给最优默认答案，再补充 1~2 个澄清问题。".into(),
+      id: "skill-concise-id".into(),
+      name: "Bahasa Indonesia Ringkas".into(),
+      slug: "concise-id".into(),
+      description: "Buang kata kosong dan basa-basi, langsung poin, kalimat pendek dan daftar terstruktur.".into(),
+      category: "Menulis".into(),
+      content: "# Aturan Bahasa Ringkas\n- Tanpa salam pembuka dan pengulangan pertanyaan.\n- Info kompleks pakai daftar bernomor dan tabel Markdown.\n- Jika premis kunci kurang, beri jawaban default terbaik dulu, lalu 1–2 pertanyaan klarifikasi.".into(),
       enabled: true,
       scope: "global".into(),
       source_path: None,
@@ -1301,6 +1384,216 @@ pub fn default_skills(ts: i64) -> Vec<SkillRecord> {
       updated_at_ms: ts,
     },
   ]
+}
+
+/// Migrasi skill bawaan upstream lama (Mandarin) yang tersimpan di store
+/// pengguna lama ke versi Indonesia fork. Hanya record yang id + slug +
+/// nama + deskripsi + kategori + isi-nya persis bawaan lama yang diganti;
+/// skill kustom (termasuk 16 skill Kit) dan bawaan yang sudah diedit
+/// pengguna tidak disentuh. Status enabled/scope dipertahankan.
+pub fn migrate_legacy_builtin_skills(skills: &mut [SkillRecord]) {
+  // (id, slug lama, nama lama, deskripsi lama, kategori lama, isi lama)
+  const LEGACY: &[(&str, &str, &str, &str, &str, &str)] = &[
+    (
+      "skill-research-brief",
+      "research-brief",
+      "深度调研简报",
+      "先给结论，再按事实、数据来源、竞品对比、风险与建议分节输出。",
+      "调研分析",
+      "# 深度调研简报规范\n- 开篇先给出 3 句以内的核心结论。\n- 区分【已核实事实】与【合理推断】，关键结论标注来源或依据。\n- 至少列出 2 条反面观点或潜在风险。\n- 结尾附带可执行的下一步行动清单。",
+    ),
+    (
+      "skill-code-reviewer",
+      "code-reviewer",
+      "严格代码评审",
+      "按 P0/P1/P2 优先级定位安全漏洞、并发竞态与边界缺陷并给出最小修复补丁。",
+      "研发工程",
+      "# 严格代码评审清单\n- 按 P0（阻断/安全）、P1（逻辑缺陷/性能）、P2（可维护性）分级。\n- 重点核查空值边界、并发锁、鉴权越权、错误吞没与资源泄漏。\n- 每条问题给出具体代码位置与最小可行修复方案。",
+    ),
+    (
+      "skill-concise-cn",
+      "concise-cn",
+      "精炼中文表达",
+      "去除空话与客套，直击要点，优先使用短句与结构化列表。",
+      "写作排版",
+      "# 精炼表达约束\n- 禁止开场寒暄和复述问题。\n- 优先用编号列表与 Markdown 表格表达复杂信息。\n- 若问题存在关键前提缺失，先给最优默认答案，再补充 1~2 个澄清问题。",
+    ),
+  ];
+  let defaults = default_skills(0);
+  for skill in skills.iter_mut() {
+    let is_legacy = LEGACY.iter().any(|(id, slug, name, desc, cat, content)| {
+      skill.id == *id
+        && skill.slug == *slug
+        && skill.name == *name
+        && skill.description == *desc
+        && skill.category == *cat
+        && skill.content == *content
+    });
+    if !is_legacy {
+      continue;
+    }
+    // Padanan Indonesia: id sama, kecuali concise-cn -> concise-id.
+    let target_id = if skill.id == "skill-concise-cn" { "skill-concise-id" } else { skill.id.as_str() };
+    if let Some(def) = defaults.iter().find(|d| d.id == target_id) {
+      skill.id = def.id.clone();
+      skill.name = def.name.clone();
+      skill.slug = def.slug.clone();
+      skill.description = def.description.clone();
+      skill.category = def.category.clone();
+      skill.content = def.content.clone();
+    }
+  }
+}
+
+/// Migrasi tahap dua: skill bawaan yang sudah termigrasi nama/deskripsinya
+/// ke Indonesia tetapi isi instruksinya masih Mandarin (default fork versi
+/// sebelumnya), plus preset riset lama. Hanya isi yang persis sama dengan
+/// versi lama yang diganti; editan pengguna tidak disentuh.
+pub fn migrate_half_translated_builtin_skills(skills: &mut [SkillRecord]) {
+  const LEGACY_CONTENT: &[(&str, &str)] = &[
+    (
+      "skill-research-brief",
+      "# Brief Riset Mendalam规范\n- 开篇先给出 3 句以内的核心结论。\n- 区分【已核实事实】与【合理推断】，关键结论标注来源或依据。\n- 至少列出 2 条反面观点或潜在风险。\n- 结尾附带可执行的下一步行动清单。",
+    ),
+    (
+      "skill-code-reviewer",
+      "# Review Kode Ketat清单\n- 按 P0（阻断/安全）、P1（逻辑缺陷/性能）、P2（可维护性）分级。\n- 重点核查空值边界、并发锁、鉴权越权、错误吞没与资源泄漏。\n- 每条问题给出具体代码位置与最小可行修复方案。",
+    ),
+    (
+      "preset-deep-research",
+      "请以结构化Riset报告格式回答：1) 核心结论摘要（3条以内）；2) 关键维度对比表；3) 风险与盲区；4) 推荐下一步行动。",
+    ),
+  ];
+  let defaults = default_skills(0);
+  for skill in skills.iter_mut() {
+    let Some((_, legacy)) = LEGACY_CONTENT
+      .iter()
+      .find(|(id, content)| skill.id == *id && skill.content == *content)
+    else {
+      continue;
+    };
+    let _ = legacy;
+    if skill.id == "preset-deep-research" {
+      skill.content = "Jawab dengan format laporan riset terstruktur: 1) ringkasan kesimpulan inti (maksimal 3); 2) tabel perbandingan dimensi kunci; 3) risiko dan titik buta; 4) rekomendasi langkah berikutnya.".into();
+    } else if let Some(def) = defaults.iter().find(|d| d.id == skill.id) {
+      skill.content = def.content.clone();
+    }
+  }
+}
+
+/// Migrasi grup lama yang dibuat dari template skenario Mandarin upstream
+/// (atau dari pemanggil template yang dulu tidak meneruskan bahasa):
+/// nama grup, peran anggota, dan konteks bersama yang persis sama dengan
+/// template lama diganti versi Indonesia. Grup/peran/konteks kustom dan
+/// yang sudah diedit pengguna tidak disentuh. Label tahap pesan lama yang
+/// persis bawaan juga diterjemahkan; isi pesan tidak diubah.
+pub fn migrate_legacy_group_templates(groups: &mut [GroupChatRecord]) {
+  // (nama lama, nama Indonesia, konteks lama, konteks Indonesia,
+  //  [(peran lama, peran Indonesia); 3])
+  const TEMPLATES: &[(&str, &str, &str, &str, [(&str, &str); 3])] = &[
+    (
+      "代码评审团",
+      "Tim Review Kode",
+      "评审原则：只输出基于代码证据的实锤问题，按 P1/P2/P3 分级，每条包含具体位置、复现场景与最小修复方案，不写空泛建议。",
+      "Prinsip review: hanya masalah terbukti dari kode, klasifikasi P1/P2/P3, tiap masalah lokasi persis, skenario reproduksi, dan perbaikan minimal; tanpa saran kosong.",
+      [
+        ("总架构师（指挥官：拆解评审维度并汇总最终修复清单）", "Arsitek utama (commander: bagi dimensi review dan rangkum daftar perbaikan akhir)"),
+        ("安全审计专家（专注鉴权、注入、SSRF、并发竞态与边界漏洞）", "Ahli audit keamanan (fokus autentikasi, injeksi, SSRF, race condition, celah kasus tepi)"),
+        ("性能与可靠性专家（专注内存泄漏、复杂度、错误处理与兼容性）", "Ahli performa & keandalan (fokus kebocoran memori, kompleksitas, penanganan error, kompatibilitas)"),
+      ],
+    ),
+    (
+      "产品需求辩论",
+      "Debat Kebutuhan Produk",
+      "讨论原则：直指核心假设，给出可量化指标或反例；优先做 20% 投入带来 80% 价值的高杠杆方案。",
+      "Prinsip diskusi: langsung asumsi inti, beri metrik terukur atau contoh tandingan; utamakan 20% usaha hasil 80% nilai.",
+      [
+        ("产品负责人（指挥官：框定目标、裁决取舍并输出 MVP 路线图）", "Product manager (commander: bingkai tujuan, putuskan trade-off, keluarkan roadmap MVP)"),
+        ("技术负责人（评估工程复杂度、维护成本与风险边界）", "Tech lead (nilai kompleksitas teknik, biaya perawatan, batas risiko)"),
+        ("增长与体验专家（聚焦留存、转化路径、上手门槛与传播点）", "Ahli growth & pengalaman (fokus retensi, jalur konversi, hambatan mulai, titik sebar)"),
+      ],
+    ),
+    (
+      "科研与论文精读",
+      "Bedah Paper Riset",
+      "精读输出要求：区分论文声称的结论与实验真正证明的结论，关键公式与流程图尽量用结构化要点或 Mermaid 表达。",
+      "Output bedah: bedakan klaim paper dan yang benar-benar dibuktikan eksperimen; rumus dan alur kunci pakai poin terstruktur atau Mermaid.",
+      [
+        ("学术主笔（指挥官：梳理核心创新点并汇总精读报告）", "Penulis akademik utama (commander: urai inovasi inti dan rangkum laporan bedah)"),
+        ("严格审稿人（质疑实验基线、消融完整性、统计显著性与边界假设）", "Reviewer ketat (pertanyakan baseline eksperimen, kelengkapan ablasi, signifikansi statistik, asumsi batas)"),
+        ("算法工程专家（评估算力成本、复现路径与实际业务迁移价值）", "Ahli teknik algoritma (nilai biaya komputasi, jalur reproduksi, nilai migrasi bisnis nyata)"),
+      ],
+    ),
+    (
+      "出海内容创作部",
+      "Studio Konten Global",
+      "写作原则：去 AI 模板味，少用空洞形容词，多用具体数字、真实痛点与截图/代码示例；保持口语自然克制。",
+      "Prinsip menulis: buang rasa template AI, kurangi kata sifat kosong, pakai angka konkret, pain point nyata, contoh screenshot/kode; bahasa natural dan terkendali.",
+      [
+        ("内容主编（指挥官：定调受众与钩子，汇总终稿）", "Editor konten (commander: tentukan audiens dan hook, rangkum draft akhir)"),
+        ("技术深度文案（提炼硬核差异化卖点、实测数据与对比案例）", "Penulis teknis mendalam (gali pembeda keras, data uji nyata, contoh perbandingan)"),
+        ("X / Twitter 爆款改写（打磨首句 Hook、短句节奏与中英双语传播感）", "Penulis ulang viral X/Twitter (poles hook kalimat pertama, ritme kalimat pendek, rasa sebar dwibahasa)"),
+      ],
+    ),
+  ];
+  // Peran cepat lama (chip peran di modal grup versi sebelumnya).
+  const QUICK_ROLES: &[(&str, &str)] = &[
+    ("负责信息检索、资料整理与事实核查，给出结构化要点", "Bertanggung jawab atas pencarian info, penyusunan bahan, dan cek fakta; beri poin terstruktur"),
+    ("负责方案策划、结构拆解与自然流畅的成稿输出", "Bertanggung jawab atas perencanaan, pembagian struktur, dan hasil akhir yang natural dan lancar"),
+    ("负责技术方案设计、边界校验与可直接运行的代码实现", "Bertanggung jawab atas desain teknis, cek kasus tepi, dan implementasi kode yang langsung bisa jalan"),
+    ("负责从反方与边界角度挑刺，找出漏洞、风险与可优化点", "Bertanggung jawab mengkritisi dari sisi lawan dan kasus tepi; temukan celah, risiko, dan titik optimasi"),
+  ];
+  for group in groups.iter_mut() {
+    for (name_zh, name_id, ctx_zh, ctx_id, roles) in TEMPLATES {
+      if group.name == *name_zh {
+        group.name = (*name_id).into();
+      }
+      if group.shared_context == *ctx_zh {
+        group.shared_context = (*ctx_id).into();
+      }
+      for member_role in group.member_roles.iter_mut() {
+        if let Some((_, role_id)) = roles.iter().find(|(role_zh, _)| member_role.role == *role_zh) {
+          member_role.role = (*role_id).into();
+        }
+      }
+    }
+    for member_role in group.member_roles.iter_mut() {
+      if let Some((_, role_id)) = QUICK_ROLES.iter().find(|(role_zh, _)| member_role.role == *role_zh) {
+        member_role.role = (*role_id).into();
+      }
+    }
+    for msg in group.messages.iter_mut() {
+      if msg.role == "user" && msg.sender_name == "我" {
+        msg.sender_name = "Saya".into();
+      }
+      if let Some(label) = msg.stage_label.take() {
+        msg.stage_label = Some(migrate_legacy_stage_label(&label));
+      }
+    }
+  }
+}
+
+fn migrate_legacy_stage_label(label: &str) -> String {
+  match label {
+    "指挥官拍板" => "Keputusan commander".into(),
+    "指挥官派活" => "Pembagian tugas commander".into(),
+    "专家执行" => "Eksekusi ahli".into(),
+    "方案初稿" => "Draft awal".into(),
+    "交叉评审" => "Review silang".into(),
+    "综合定稿" => "Finalisasi".into(),
+    _ => {
+      if let Some(rest) = label.strip_prefix("托管讨论 ") {
+        if let Some(rounds) = rest.strip_suffix(" 轮") {
+          return format!("Diskusi terkelola {rounds} ronde");
+        }
+        return format!("Diskusi terkelola {rest}");
+      }
+      if let Some(rest) = label.strip_prefix("A2A 接力 #") {
+        return format!("Relay A2A #{rest}");
+      }
+      label.to_string()
+    }
+  }
 }
 
 pub fn default_builtin_plugins(ts: i64) -> Vec<PluginRecord> {
@@ -1325,9 +1618,9 @@ pub fn default_builtin_plugins(ts: i64) -> Vec<PluginRecord> {
   vec![
     PluginRecord {
       id: "builtin-auto-approve".into(),
-      name: "Muse 自动授权确认守护".into(),
+      name: "Penjaga Auto-Approve Muse".into(),
       version: "1.0.0".into(),
-      description: "监听 Muse 工具/网页操作授权弹窗，自动点击「单次允许」；遇到删除、支付、登出等高危操作自动跳过。".into(),
+      description: "Memantau popup izin tool/web Muse dan mengklik Izinkan Sekali; aksi berbahaya seperti hapus, pembayaran, logout dilewati.".into(),
       author: "Muse Switcher".into(),
       builtin: true,
       enabled: false,
@@ -1341,9 +1634,9 @@ pub fn default_builtin_plugins(ts: i64) -> Vec<PluginRecord> {
     },
     PluginRecord {
       id: "builtin-quick-skill-palette".into(),
-      name: "页内 Skill 快捷指令 (/slash)".into(),
+      name: "Perintah Cepat Skill di Halaman (/slash)".into(),
       version: "1.0.0".into(),
-      description: "在 Muse 对话框中输入 / 触发全局 Skill 与插件快捷指令补全，一键展开技能模板，并支持顶栏快捷注入。".into(),
+      description: "Ketik / di kotak chat Muse untuk autocomplete Skill global dan perintah plugin, kembangkan template skill sekali klik, plus injeksi cepat dari topbar.".into(),
       author: "Muse Switcher".into(),
       builtin: true,
       enabled: true,
@@ -1353,15 +1646,15 @@ pub fn default_builtin_plugins(ts: i64) -> Vec<PluginRecord> {
       slash_commands: Some(vec![
         PluginSlashCommand {
           command: "summary".into(),
-          title: "总结要点".into(),
-          description: "将当前内容提炼为 3-5 条核心结论".into(),
-          template: "请将以下内容提炼为 3~5 条核心结论，并列出待办事项：\n\n{{input}}".into(),
+          title: "Ringkasan Poin".into(),
+          description: "Ringkas isi saat ini jadi 3–5 kesimpulan inti".into(),
+          template: "Ringkas isi berikut jadi 3–5 kesimpulan inti dan daftar tugas:\n\n{{input}}".into(),
         },
         PluginSlashCommand {
           command: "translate".into(),
-          title: "中英互译（信达雅）".into(),
-          description: "自动识别语言并给出自然流畅的译文".into(),
-          template: "请将以下内容自然流畅地翻译（中文翻英文，其他语言翻简体中文），保留术语准确性：\n\n{{input}}".into(),
+          title: "Terjemahan Natural".into(),
+          description: "Deteksi bahasa otomatis, beri terjemahan natural dan lancar".into(),
+          template: "Terjemahkan isi berikut secara natural (ke Bahasa Indonesia, kecuali teks Indonesia diterjemahkan ke Inggris), jaga ketepatan istilah:\n\n{{input}}".into(),
         },
       ]),
       webhooks: None,
@@ -1370,9 +1663,9 @@ pub fn default_builtin_plugins(ts: i64) -> Vec<PluginRecord> {
     },
     PluginRecord {
       id: "builtin-conversation-exporter".into(),
-      name: "Muse 对话导出 Markdown".into(),
+      name: "Ekspor Chat Muse ke Markdown".into(),
       version: "1.0.0".into(),
-      description: "一键提取当前 Muse 会话的完整消息记录，导出为结构化 Markdown 文件。".into(),
+      description: "Ambil seluruh riwayat pesan sesi Muse saat ini sekali klik, ekspor jadi file Markdown terstruktur.".into(),
       author: "Muse Switcher".into(),
       builtin: true,
       enabled: true,
@@ -1386,15 +1679,15 @@ pub fn default_builtin_plugins(ts: i64) -> Vec<PluginRecord> {
     },
     PluginRecord {
       id: "builtin-custom-theme-css".into(),
-      name: "Muse 页面布局与样式增强".into(),
+      name: "Peningkatan Layout & Gaya Halaman Muse".into(),
       version: "1.0.0".into(),
-      description: "向 Muse 页面安全注入自定义 CSS（如宽屏对话、紧凑排版、隐藏冗余横幅等）。".into(),
+      description: "Injeksi CSS kustom aman ke halaman Muse (chat lebar, tipografi ringkas, sembunyikan banner berlebih).".into(),
       author: "Muse Switcher".into(),
       builtin: true,
       enabled: false,
       category: "ui".into(),
       config: p4_cfg,
-      custom_css: Some("/* Muse 宽屏阅读增强 */\nmain [class*='max-w-'] { max-width: 1080px !important; }".into()),
+      custom_css: Some("/* Baca lebar Muse */\nmain [class*='max-w-'] { max-width: 1080px !important; }".into()),
       slash_commands: None,
       webhooks: None,
       bundled_skills: None,
@@ -1402,9 +1695,9 @@ pub fn default_builtin_plugins(ts: i64) -> Vec<PluginRecord> {
     },
     PluginRecord {
       id: "builtin-quota-keepalive".into(),
-      name: "后台保活与额度自动巡检".into(),
+      name: "Keep-Alive Latar & Cek Kuota Otomatis".into(),
       version: "1.0.0".into(),
-      description: "定时检测已登录 Muse 账号的会话有效性与订阅/额外额度，支持后台预热秒切与可选同代理隔离。".into(),
+      description: "Cek berkala validitas sesi dan kuota langganan/ekstra akun Muse yang login; dukung warm latar untuk pindah instan dan isolasi proxy yang sama opsional.".into(),
       author: "Muse Switcher".into(),
       builtin: true,
       enabled: true,
@@ -1419,6 +1712,83 @@ pub fn default_builtin_plugins(ts: i64) -> Vec<PluginRecord> {
   ]
 }
 
+/// Migrasi plugin bawaan upstream lama (Mandarin) di store pengguna lama ke
+/// versi Indonesia fork. Hanya nama + deskripsi yang persis bawaan lama
+/// yang diganti; slash command dan custom_css bawaan lama persis juga
+/// diganti padanannya. Status enabled dan config pengguna (mis. CSS layout
+/// nyala, auto-approve mati) tidak pernah diubah.
+fn migrate_legacy_builtin_plugin(prev: &mut PluginRecord, def: &PluginRecord) {
+  // (id, nama lama, deskripsi lama)
+  const LEGACY: &[(&str, &str, &str)] = &[
+    (
+      "builtin-auto-approve",
+      "Muse 自动授权确认守护",
+      "监听 Muse 工具/网页操作授权弹窗，自动点击「单次允许」；遇到删除、支付、登出等高危操作自动跳过。",
+    ),
+    (
+      "builtin-quick-skill-palette",
+      "页内 Skill 快捷指令 (/slash)",
+      "在 Muse 对话框中输入 / 触发全局 Skill 与插件快捷指令补全，一键展开技能模板，并支持顶栏快捷注入。",
+    ),
+    (
+      "builtin-conversation-exporter",
+      "Muse 对话导出 Markdown",
+      "一键提取当前 Muse 会话的完整消息记录，导出为结构化 Markdown 文件。",
+    ),
+    (
+      "builtin-custom-theme-css",
+      "Muse 页面布局与样式增强",
+      "向 Muse 页面安全注入自定义 CSS（如宽屏对话、紧凑排版、隐藏冗余横幅等）。",
+    ),
+    (
+      "builtin-quota-keepalive",
+      "后台保活与额度自动巡检",
+      "定时检测已登录 Muse 账号的会话有效性与订阅/额外额度，支持后台预热秒切与可选同代理隔离。",
+    ),
+  ];
+  let is_legacy = LEGACY
+    .iter()
+    .any(|(id, name, desc)| prev.id == *id && prev.name == *name && prev.description == *desc);
+  if is_legacy {
+    prev.name = def.name.clone();
+    prev.description = def.description.clone();
+  }
+  // Slash command bawaan lama persis -> padanan Indonesia fork.
+  if prev.id == "builtin-quick-skill-palette" {
+    if let Some(cmds) = prev.slash_commands.as_mut() {
+      for cmd in cmds.iter_mut() {
+        let legacy = match (cmd.command.as_str(), cmd.title.as_str(), cmd.description.as_str(), cmd.template.as_str()) {
+          (
+            "summary",
+            "总结要点",
+            "将当前内容提炼为 3-5 条核心结论",
+            "请将以下内容提炼为 3~5 条核心结论，并列出待办事项：\n\n{{input}}",
+          ) => Some(("Ringkasan Poin", "Ringkas isi saat ini jadi 3–5 kesimpulan inti", "Ringkas isi berikut jadi 3–5 kesimpulan inti dan daftar tugas:\n\n{{input}}")),
+          (
+            "translate",
+            "中英互译（信达雅）",
+            "自动识别语言并给出自然流畅的译文",
+            "请将以下内容自然流畅地翻译（中文翻英文，其他语言翻简体中文），保留术语准确性：\n\n{{input}}",
+          ) => Some(("Terjemahan Natural", "Deteksi bahasa otomatis, beri terjemahan natural dan lancar", "Terjemahkan isi berikut secara natural (ke Bahasa Indonesia, kecuali teks Indonesia diterjemahkan ke Inggris), jaga ketepatan istilah:\n\n{{input}}")),
+          _ => None,
+        };
+        if let Some((title, desc, template)) = legacy {
+          cmd.title = title.into();
+          cmd.description = desc.into();
+          cmd.template = template.into();
+        }
+      }
+    }
+  }
+  // Komentar custom_css bawaan lama persis -> padanan Indonesia fork.
+  if prev.id == "builtin-custom-theme-css"
+    && prev.custom_css.as_deref()
+      == Some("/* Muse 宽屏阅读增强 */\nmain [class*='max-w-'] { max-width: 1080px !important; }")
+  {
+    prev.custom_css = def.custom_css.clone();
+  }
+}
+
 pub fn ensure_builtin_plugins(existing: Vec<PluginRecord>) -> Vec<PluginRecord> {
   let defaults = default_builtin_plugins(now_ms());
   let mut by_id: HashMap<String, PluginRecord> = HashMap::new();
@@ -1429,6 +1799,7 @@ pub fn ensure_builtin_plugins(existing: Vec<PluginRecord>) -> Vec<PluginRecord> 
   for def in defaults {
     if let Some(mut prev) = by_id.remove(&def.id) {
       prev.builtin = true;
+      migrate_legacy_builtin_plugin(&mut prev, &def);
       for (k, v) in def.config {
         prev.config.entry(k).or_insert(v);
       }
@@ -1542,7 +1913,7 @@ pub fn create_default_store() -> MuseStoreFile {
     external_agents: vec![],
     muse_code_providers: vec![],
     active_muse_code_provider_id: None,
-    muse_code_proxy_enabled: true,
+    muse_code_proxy_enabled: false,
     muse_code_proxy_port: 18421,
     mcp_gateway_enabled: false,
     mcp_gateway_port: 18422,
@@ -1565,9 +1936,15 @@ pub fn load_store(path: &Path) -> MuseStoreFile {
   parsed.plugins = ensure_builtin_plugins(parsed.plugins);
   if parsed.skills.is_empty() {
     parsed.skills = default_skills(now_ms());
+  } else {
+    migrate_legacy_builtin_skills(&mut parsed.skills);
+    migrate_half_translated_builtin_skills(&mut parsed.skills);
   }
+  migrate_legacy_group_templates(&mut parsed.group_chats);
   if parsed.quick_prompts.is_empty() {
     parsed.quick_prompts = default_quick_prompts();
+  } else {
+    migrate_legacy_quick_prompts(&mut parsed.quick_prompts);
   }
   if let Some(pl) = parsed.plugins.iter_mut().find(|p| p.id == "builtin-auto-approve") {
     pl.enabled = parsed.settings.auto_approve;
@@ -1589,5 +1966,201 @@ pub fn save_store_atomic(store: &MuseStoreFile, path: &Path) {
       let _ = fs::copy(&tmp, path);
       let _ = fs::remove_file(&tmp);
     }
+  }
+}
+
+#[cfg(test)]
+mod quick_prompt_migration_tests {
+  use super::*;
+
+  fn qp(id: &str, label: &str, content: &str) -> QuickPromptRecord {
+    QuickPromptRecord {
+      id: id.into(),
+      label: label.into(),
+      content: content.into(),
+    }
+  }
+
+  #[test]
+  fn legacy_defaults_become_indonesian() {
+    let mut prompts = vec![
+      qp("qp-summary", "总结要点", "请将上述内容提炼为 3~5 条核心结论，并列出下一步行动项："),
+      qp("qp-verify", "核查来源", "请逐条核查上述结论中的关键事实与数据来源，标出不确定项："),
+      qp("qp-table", "转成表格", "请把上述信息整理为结构化 Markdown 对比表格，突出差异与结论："),
+      qp("qp-continue", "继续深入", "请顺着当前思路继续展开细节，补充可执行方案与潜在风险："),
+    ];
+    migrate_legacy_quick_prompts(&mut prompts);
+    let labels: Vec<&str> = prompts.iter().map(|p| p.label.as_str()).collect();
+    assert_eq!(labels, ["Ringkasan Poin", "Cek Sumber", "Jadi Tabel", "Lanjut Mendalam"]);
+    assert!(prompts.iter().all(|p| !p.content.chars().any(|c| ('\u{4e00}'..='\u{9fff}').contains(&c))));
+  }
+
+  #[test]
+  fn custom_and_edited_prompts_untouched() {
+    let mut prompts = vec![
+      qp("qp-custom-1", "Prompt Saya", "Isi kustom Chen"),
+      // Bawaan lama yang sudah diedit pengguna: label sama, isi beda.
+      qp("qp-summary", "总结要点", "Isi hasil editan sendiri"),
+    ];
+    migrate_legacy_quick_prompts(&mut prompts);
+    assert_eq!(prompts[0].label, "Prompt Saya");
+    assert_eq!(prompts[0].content, "Isi kustom Chen");
+    assert_eq!(prompts[1].label, "总结要点");
+    assert_eq!(prompts[1].content, "Isi hasil editan sendiri");
+  }
+}
+
+#[cfg(test)]
+mod builtin_migration_tests {
+  use super::*;
+
+  fn legacy_skill(id: &str, slug: &str, name: &str, desc: &str, cat: &str, content: &str) -> SkillRecord {
+    SkillRecord {
+      id: id.into(),
+      name: name.into(),
+      slug: slug.into(),
+      description: desc.into(),
+      category: cat.into(),
+      content: content.into(),
+      enabled: false,
+      scope: "global".into(),
+      source_path: None,
+      plugin_id: None,
+      updated_at_ms: 1,
+    }
+  }
+
+  #[test]
+  fn legacy_builtin_skills_become_indonesian_status_kept() {
+    let mut skills = vec![
+      legacy_skill("skill-research-brief", "research-brief", "深度调研简报", "先给结论，再按事实、数据来源、竞品对比、风险与建议分节输出。", "调研分析", "# 深度调研简报规范\n- 开篇先给出 3 句以内的核心结论。\n- 区分【已核实事实】与【合理推断】，关键结论标注来源或依据。\n- 至少列出 2 条反面观点或潜在风险。\n- 结尾附带可执行的下一步行动清单。"),
+      legacy_skill("skill-concise-cn", "concise-cn", "精炼中文表达", "去除空话与客套，直击要点，优先使用短句与结构化列表。", "写作排版", "# 精炼表达约束\n- 禁止开场寒暄和复述问题。\n- 优先用编号列表与 Markdown 表格表达复杂信息。\n- 若问题存在关键前提缺失，先给最优默认答案，再补充 1~2 个澄清问题。"),
+      // Skill kustom Kit: tidak boleh disentuh.
+      legacy_skill("skill-kit", "kit", "Kit — Chen", "Preset cara kerja Kit", "Kit", "Isi kustom"),
+      // Bawaan lama yang sudah diedit: tidak boleh disentuh.
+      legacy_skill("skill-code-reviewer", "code-reviewer", "严格代码评审", "按 P0/P1/P2 优先级定位安全漏洞、并发竞态与边界缺陷并给出最小修复补丁。", "研发工程", "Isi editan sendiri"),
+    ];
+    migrate_legacy_builtin_skills(&mut skills);
+    assert_eq!(skills[0].name, "Brief Riset Mendalam");
+    assert!(!skills[0].enabled, "status enabled pengguna dipertahankan");
+    assert_eq!(skills[1].id, "skill-concise-id");
+    assert_eq!(skills[1].slug, "concise-id");
+    assert_eq!(skills[1].name, "Bahasa Indonesia Ringkas");
+    assert_eq!(skills[2].name, "Kit — Chen");
+    assert_eq!(skills[2].content, "Isi kustom");
+    assert_eq!(skills[3].name, "严格代码评审");
+    assert_eq!(skills[3].content, "Isi editan sendiri");
+  }
+
+  #[test]
+  fn legacy_builtin_plugins_become_indonesian_status_kept() {
+    let mut existing = default_builtin_plugins(1);
+    // Simulasikan store lama Mandarin + status pilihan pengguna.
+    for pl in existing.iter_mut() {
+      match pl.id.as_str() {
+        "builtin-auto-approve" => {
+          pl.name = "Muse 自动授权确认守护".into();
+          pl.description = "监听 Muse 工具/网页操作授权弹窗，自动点击「单次允许」；遇到删除、支付、登出等高危操作自动跳过。".into();
+          pl.enabled = false;
+        }
+        "builtin-custom-theme-css" => {
+          pl.name = "Muse 页面布局与样式增强".into();
+          pl.description = "向 Muse 页面安全注入自定义 CSS（如宽屏对话、紧凑排版、隐藏冗余横幅等）。".into();
+          pl.custom_css = Some("/* Muse 宽屏阅读增强 */\nmain [class*='max-w-'] { max-width: 1080px !important; }".into());
+          pl.enabled = true; // CSS layout dinyalakan pengguna
+        }
+        "builtin-quick-skill-palette" => {
+          pl.name = "页内 Skill 快捷指令 (/slash)".into();
+          pl.description = "在 Muse 对话框中输入 / 触发全局 Skill 与插件快捷指令补全，一键展开技能模板，并支持顶栏快捷注入。".into();
+          pl.slash_commands = Some(vec![PluginSlashCommand {
+            command: "summary".into(),
+            title: "总结要点".into(),
+            description: "将当前内容提炼为 3-5 条核心结论".into(),
+            template: "请将以下内容提炼为 3~5 条核心结论，并列出待办事项：\n\n{{input}}".into(),
+          }]);
+        }
+        _ => {}
+      }
+    }
+    let out = ensure_builtin_plugins(existing);
+    let by_id = |id: &str| out.iter().find(|p| p.id == id).unwrap();
+    assert_eq!(by_id("builtin-auto-approve").name, "Penjaga Auto-Approve Muse");
+    assert!(!by_id("builtin-auto-approve").enabled);
+    assert_eq!(by_id("builtin-custom-theme-css").name, "Peningkatan Layout & Gaya Halaman Muse");
+    assert!(by_id("builtin-custom-theme-css").enabled, "CSS layout tetap nyala");
+    assert!(by_id("builtin-custom-theme-css").custom_css.as_deref().unwrap().contains("Baca lebar"));
+    let cmds = by_id("builtin-quick-skill-palette").slash_commands.as_ref().unwrap();
+    assert_eq!(cmds[0].title, "Ringkasan Poin");
+  }
+}
+
+#[cfg(test)]
+mod group_template_migration_tests {
+  use super::*;
+
+  fn group(name: &str, ctx: &str, role: &str) -> GroupChatRecord {
+    GroupChatRecord {
+      id: "g1".into(),
+      name: name.into(),
+      members: vec![],
+      created_at_ms: 1,
+      messages: vec![GroupChatMessage {
+        id: "m1".into(),
+        role: "user".into(),
+        sender: None,
+        sender_name: "我".into(),
+        content: "Isi pesan pengguna".into(),
+        created_at_ms: 1,
+        status: "done".into(),
+        targets: vec![],
+        error: None,
+        stage_label: Some("托管讨论 2/3 轮".into()),
+        hop_depth: 0,
+        auto_routed_channel: None,
+        attachments: vec![],
+        quote: None,
+      }],
+      shared_context: ctx.into(),
+      shared_skills: vec![],
+      member_roles: vec![GroupMemberRole {
+        member: MemberKey { kind: "account".into(), id: "a1".into() },
+        role: role.into(),
+      }],
+      workflow_mode: "review".into(),
+      max_relay_hops: 2,
+      thread_bindings: HashMap::new(),
+    }
+  }
+
+  #[test]
+  fn legacy_group_template_becomes_indonesian() {
+    let mut groups = vec![group(
+      "代码评审团",
+      "评审原则：只输出基于代码证据的实锤问题，按 P1/P2/P3 分级，每条包含具体位置、复现场景与最小修复方案，不写空泛建议。",
+      "安全审计专家（专注鉴权、注入、SSRF、并发竞态与边界漏洞）",
+    )];
+    migrate_legacy_group_templates(&mut groups);
+    assert_eq!(groups[0].name, "Tim Review Kode");
+    assert!(groups[0].shared_context.starts_with("Prinsip review:"));
+    assert!(groups[0].member_roles[0].role.starts_with("Ahli audit keamanan"));
+    assert_eq!(groups[0].messages[0].sender_name, "Saya");
+    assert_eq!(groups[0].messages[0].stage_label.as_deref(), Some("Diskusi terkelola 2/3 ronde"));
+    assert_eq!(groups[0].messages[0].content, "Isi pesan pengguna");
+  }
+
+  #[test]
+  fn custom_group_untouched() {
+    let mut groups = vec![group("Grup Saya", "Konteks kustom", "Peran kustom")];
+    migrate_legacy_group_templates(&mut groups);
+    assert_eq!(groups[0].name, "Grup Saya");
+    assert_eq!(groups[0].shared_context, "Konteks kustom");
+    assert_eq!(groups[0].member_roles[0].role, "Peran kustom");
+  }
+
+  #[test]
+  fn legacy_stage_labels() {
+    assert_eq!(migrate_legacy_stage_label("指挥官派活"), "Pembagian tugas commander");
+    assert_eq!(migrate_legacy_stage_label("A2A 接力 #2"), "Relay A2A #2");
+    assert_eq!(migrate_legacy_stage_label("Label kustom"), "Label kustom");
   }
 }

@@ -780,7 +780,7 @@ struct AppSettings: Codable, Equatable {
   var skillsWatchDir: String
   var downloadDir: String = ""
   var webdav: WebDavConfig
-  var autoCheckUpdates: Bool = true
+  var autoCheckUpdates: Bool = false // Fork chen-rey: opt-in, fork releases only
   var autoWarmupOnStart: Bool = false
   var relay: RelayConfig = RelayConfig()
   var relayVault: RelayVaultConfig = RelayVaultConfig()
@@ -806,7 +806,7 @@ struct AppSettings: Codable, Equatable {
     skillsWatchDir: String,
     downloadDir: String = "",
     webdav: WebDavConfig,
-    autoCheckUpdates: Bool = true,
+    autoCheckUpdates: Bool = false,
     autoWarmupOnStart: Bool = false,
     relay: RelayConfig = RelayConfig(),
     relayVault: RelayVaultConfig = RelayVaultConfig(),
@@ -848,7 +848,7 @@ struct AppSettings: Codable, Equatable {
     skillsWatchDir = try c.decodeIfPresent(String.self, forKey: .skillsWatchDir) ?? ""
     downloadDir = try c.decodeIfPresent(String.self, forKey: .downloadDir) ?? ""
     webdav = try c.decodeIfPresent(WebDavConfig.self, forKey: .webdav) ?? WebDavConfig(url: "", username: "", password: "", filename: "muse-switcher-sync.musebackup")
-    autoCheckUpdates = try c.decodeIfPresent(Bool.self, forKey: .autoCheckUpdates) ?? true
+    autoCheckUpdates = try c.decodeIfPresent(Bool.self, forKey: .autoCheckUpdates) ?? false
     autoWarmupOnStart = try c.decodeIfPresent(Bool.self, forKey: .autoWarmupOnStart) ?? false
     relay = try c.decodeIfPresent(RelayConfig.self, forKey: .relay) ?? RelayConfig()
     relayVault = try c.decodeIfPresent(RelayVaultConfig.self, forKey: .relayVault) ?? RelayVaultConfig()

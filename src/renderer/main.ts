@@ -75,6 +75,7 @@ import {
   formatVideoCooldownRemaining,
   isGenericNewThreadUrl,
   isVideoCooldownActive,
+  MIN_AVAILABLE_QUOTA_PCT,
   normalizeLatestAssistantMedia,
   normalizeSessionThreadUrl,
   parseBatchPrompts,
@@ -147,7 +148,7 @@ import {
   type ShareCardRenderResult,
 } from "./group-share-card";
 import { loadLanguagePref, resolveLang, saveLanguagePref, t } from "./i18n";
-import { applyEnglishDomPass, pickLocalizedReleaseNotes, translateZhToEn } from "./i18n-dom";
+import { applyEnglishDomPass, applyLocaleDomPass, applyLocalizedDomPass, pickLocalizedReleaseNotes, translateZhForLang, translateZhToEn, translateZhToId, translateZhToKo } from "./i18n-dom";
 import { BRAND_LOGO_SVG, ICO } from "./icons";
 
 const api: MuseDesktopApi = createNativeMuseApi();
@@ -172,6 +173,10 @@ let relayVaultPeerSourceId = "";
 let relayVaultManualSourceId = "";
 let skillSearch = "";
 let languagePref: LanguageMode = loadLanguagePref();
+function syncLanguageToBackend(): void {
+  void api.updateSettings({ language: resolveLang(languagePref) }).catch(() => undefined);
+}
+syncLanguageToBackend();
 const IS_MAC = /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent || "");
 const CAP_STORAGE_KEY = "muse_shared_capabilities_v1";
 let sharedCapabilities: SharedCapabilityItem[] = (() => {
@@ -280,6 +285,8 @@ let lastRenderedGroupFeedHtml = "";
 let lastRenderedGroupShellNoFeed = "";
 let isImeComposing = false;
 let pendingRenderAfterIme = false;
+let snapshotRenderTimer: number | null = null;
+let lastSnapshotRenderAt = 0;
 
 function applyDynamicAvatarAccent(): void {
   const root = document.documentElement;
@@ -333,8 +340,55 @@ function applyDynamicAvatarAccent(): void {
   img.src = src;
 }
 
-function bi(zh: string, en: string): string {
-  return resolveLang(languagePref) === "en-US" ? en : zh;
+function bi(zh: string, en: string, id?: string): string {
+  const lang = resolveLang(languagePref);
+  if (lang === "en-US") return en;
+  if (lang === "id-ID") return id ?? translateZhToId(zh);
+  if (lang === "ko-KR") {
+    const ko = translateZhToKo(zh);
+    return ko === zh && /[\u4e00-\u9fff]/.test(zh) ? en : ko;
+  }
+  return zh;
+}
+
+/** Localize shipped templates and presets; Indonesian uses shipped id fields, Korean falls back to English when untranslated. */
+function pickLocaleField(zh: string, en: string, id?: string): string {
+  const lang = resolvedUiLang();
+  if (lang === "zh-CN") return zh;
+  if (lang === "id-ID") {
+    if (id) return id;
+    const translated = translateZhToId(zh);
+    return /[\u4e00-\u9fff]/.test(translated) ? en : translated;
+  }
+  if (lang === "ko-KR") {
+    const ko = translateZhToKo(zh);
+    if (ko !== zh && !/[\u4e00-\u9fff]/.test(ko)) return ko;
+  }
+  return en;
+}
+
+function resolvedUiLang() {
+  return resolveLang(languagePref);
+}
+
+function cycleLanguageMode(): LanguageMode {
+  const cur = resolvedUiLang();
+  if (cur === "id-ID") return "en-US";
+  if (cur === "en-US") return "ko-KR";
+  if (cur === "ko-KR") return "zh-CN";
+  return "id-ID";
+}
+
+function langToggleButtonLabel(): string {
+  const cur = resolvedUiLang();
+  if (cur === "id-ID") return "ID";
+  if (cur === "en-US") return "EN";
+  if (cur === "ko-KR") return "한";
+  return "中";
+}
+
+function langToggleButtonTitle(): string {
+  return "Bahasa / Language / 언어 / 语言";
 }
 
 function saveSharedCapabilities(): void {
@@ -420,7 +474,12 @@ function decodeUtf8Base64(b64: string): string {
   }
 }
 
-async function compressImageFileToAttachment(file: File): Promise<GroupChatAttachment | null> {
+const MAX_GROUP_ATTACHMENTS_TOTAL_BYTES = 7 * 1024 * 1024; // Safe 7 MiB inline budget under Muse's 8 MiB composer limit
+
+async function compressImageFileToAttachment(
+  file: File,
+  targetBudgetBytes: number = 1_800_000
+): Promise<GroupChatAttachment | null> {
   const allowed = ["image/png", "image/jpeg", "image/jpg", "image/webp", "image/gif"];
   const rawType = (file.type || "").toLowerCase();
   if (rawType && !allowed.includes(rawType)) {
@@ -439,29 +498,46 @@ async function compressImageFileToAttachment(file: File): Promise<GroupChatAttac
     return null;
   }
 
-  // Compress large non-GIF images so store JSON and multimodal API payloads stay fast
+  // Progressively compress non-GIF images to fit safely inside Muse's 8 MiB multi-image composer budget
   let finalDataUrl = rawDataUrl;
   let finalMime = mime;
-  if (mime !== "image/gif" && (file.size > 900_000 || rawDataUrl.length > 1_200_000)) {
+  const maxDataUrlLen = Math.max(480_000, Math.round((targetBudgetBytes * 4) / 3));
+  const needsCompress =
+    mime !== "image/gif" && (file.size > 900_000 || rawDataUrl.length > Math.min(1_200_000, maxDataUrlLen));
+  if (needsCompress) {
+    const passes: Array<{ maxDim: number; quality: number }> = [
+      { maxDim: 1600, quality: 0.85 },
+      { maxDim: 1280, quality: 0.78 },
+      { maxDim: 960, quality: 0.72 },
+    ];
     const compressed = await new Promise<string>((resolve) => {
       const img = new Image();
       img.onload = () => {
         try {
-          const maxDim = 1600;
-          let w = img.naturalWidth || 800;
-          let h = img.naturalHeight || 600;
-          if (w > maxDim || h > maxDim) {
-            const scale = maxDim / Math.max(w, h);
-            w = Math.max(1, Math.round(w * scale));
-            h = Math.max(1, Math.round(h * scale));
+          const nw = img.naturalWidth || 800;
+          const nh = img.naturalHeight || 600;
+          let best = "";
+          for (const pass of passes) {
+            let w = nw;
+            let h = nh;
+            if (w > pass.maxDim || h > pass.maxDim) {
+              const scale = pass.maxDim / Math.max(w, h);
+              w = Math.max(1, Math.round(w * scale));
+              h = Math.max(1, Math.round(h * scale));
+            }
+            const c = document.createElement("canvas");
+            c.width = w;
+            c.height = h;
+            const ctx = c.getContext("2d");
+            if (!ctx) break;
+            ctx.drawImage(img, 0, 0, w, h);
+            const candidate = c.toDataURL("image/jpeg", pass.quality);
+            if (candidate.startsWith("data:image/")) {
+              best = candidate;
+              if (candidate.length <= maxDataUrlLen) break;
+            }
           }
-          const c = document.createElement("canvas");
-          c.width = w;
-          c.height = h;
-          const ctx = c.getContext("2d");
-          if (!ctx) { resolve(""); return; }
-          ctx.drawImage(img, 0, 0, w, h);
-          resolve(c.toDataURL("image/jpeg", 0.85));
+          resolve(best);
         } catch {
           resolve("");
         }
@@ -496,18 +572,38 @@ async function addImageFilesToGroup(groupId: string, files: FileList | File[]): 
   lastRenderedShellHtml = "";
   render();
   try {
-    for (const f of list) {
+    for (let i = 0; i < list.length; i++) {
+      const f = list[i];
       if (getGroupAttachmentEpoch(groupId) !== startEpoch) break;
       if (!snapshot?.groupChats.some((g) => g.id === groupId)) break;
-      if (getGroupAttachments(groupId).length >= 4) {
+      const liveNow = getGroupAttachments(groupId);
+      if (liveNow.length >= 4) {
         showToast(bi("单条消息最多附带 4 张图片", "Up to 4 images per message"), true);
         break;
       }
-      const att = await compressImageFileToAttachment(f);
+      const usedBytes = liveNow.reduce((acc, a) => acc + (a.sizeBytes || Math.round((a.dataUrl.length * 3) / 4)), 0);
+      const remainingBytes = MAX_GROUP_ATTACHMENTS_TOTAL_BYTES - usedBytes;
+      if (remainingBytes < 200_000) {
+        showToast(bi("多图附件总大小已接近 Muse 8MB 上限，请减少图片数量或先发送当前图片", "Attachments are near Muse's 8MB total limit", "Total lampiran gambar mendekati batas 8MB Muse — kurangi jumlah gambar atau kirim yang sekarang dulu"), true);
+        break;
+      }
+      const remainingSlots = Math.max(1, Math.min(4 - liveNow.length, list.length - i));
+      const perFileBudget = Math.max(450_000, Math.floor(remainingBytes / remainingSlots));
+      const att = await compressImageFileToAttachment(f, perFileBudget);
       if (!att) continue;
       if (!snapshot?.groupChats.some((g) => g.id === groupId)) break;
+      const liveAfterCompress = getGroupAttachments(groupId);
+      const liveUsedBytes = liveAfterCompress.reduce(
+        (acc, a) => acc + (a.sizeBytes || Math.round((a.dataUrl.length * 3) / 4)),
+        0
+      );
+      const attBytes = att.sizeBytes || Math.round((att.dataUrl.length * 3) / 4);
+      if (liveUsedBytes + attBytes > MAX_GROUP_ATTACHMENTS_TOTAL_BYTES) {
+        showToast(bi("多图附件总大小超过 Muse 8MB 上限，已跳过该图片", "Attachments exceed Muse's 8MB total limit; skipped", "Total lampiran gambar melewati batas 8MB Muse — gambar ini dilewati"), true);
+        continue;
+      }
       const merged = mergeCompressedAttachment({
-        liveAttachments: getGroupAttachments(groupId),
+        liveAttachments: liveAfterCompress,
         startEpoch,
         currentEpoch: getGroupAttachmentEpoch(groupId),
         incoming: att,
@@ -932,7 +1028,7 @@ function esc(s: unknown): string {
 }
 
 function showToast(text: string, isError = false): void {
-  const displayText = resolveLang(languagePref) === "en-US" ? translateZhToEn(text) : text;
+  const displayText = translateZhForLang(text, resolvedUiLang());
   localToast = { text: displayText, isError };
   if (toastTimer) window.clearTimeout(toastTimer);
   toastTimer = window.setTimeout(() => {
@@ -990,11 +1086,16 @@ function saveVideoCooldowns(map: VideoCooldownMap): void {
   }
 }
 
-function markAccountVideoCooldown(accountId: string, reason: string = "manual", durationMs?: number): void {
+function markAccountVideoCooldown(
+  accountId: string,
+  reason: string = "manual",
+  durationMs?: number,
+  limitText?: string | null
+): void {
   const map = loadVideoCooldowns();
   const now = Date.now();
   if (reason === "auto_quota_limit" && durationMs === undefined) {
-    map[accountId] = computeNextAdaptiveCooldown(map[accountId], reason, now);
+    map[accountId] = computeNextAdaptiveCooldown(map[accountId], reason, now, limitText);
   } else {
     map[accountId] = {
       untilMs: now + (durationMs ?? DEFAULT_VIDEO_COOLDOWN_MS),
@@ -1200,7 +1301,9 @@ function refreshGroupTelemetryTimers(): void {
   const pills = document.querySelectorAll<HTMLElement>(".grp-tel-pill[data-active-since]");
   if (!pills.length) return;
   const now = Date.now();
-  const isEn = resolveLang(languagePref) === "en-US";
+  const uiLocale = resolvedUiLang();
+  const isEn = uiLocale === "en-US";
+  const isKo = uiLocale === "ko-KR";
   pills.forEach((pill) => {
     const since = Number(pill.dataset.activeSince || 0);
     if (!since) return;
@@ -1213,15 +1316,29 @@ function refreshGroupTelemetryTimers(): void {
     if (stalled) {
       pill.classList.remove("working");
       pill.classList.add("stalled");
-      if (stateEl) stateEl.textContent = isEn ? `Stalled ${elapsedSec}s` : `疑似假死 ${elapsedSec}s`;
+      if (stateEl) {
+        stateEl.textContent = isKo
+          ? `응답 지연 ${elapsedSec}초`
+          : isEn
+            ? `Stalled ${elapsedSec}s`
+            : `疑似假死 ${elapsedSec}s`;
+      }
     } else {
       pill.classList.remove("stalled");
       pill.classList.add("working");
       if (stateEl) {
         stateEl.textContent =
           kind === "sending"
-            ? isEn ? `Sending ${elapsedSec}s` : `派发中 ${elapsedSec}s`
-            : isEn ? `Working ${elapsedSec}s` : `干活中 ${elapsedSec}s`;
+            ? isKo
+              ? `전송 중 ${elapsedSec}초`
+              : isEn
+                ? `Sending ${elapsedSec}s`
+                : `派发中 ${elapsedSec}s`
+            : isKo
+              ? `작업 중 ${elapsedSec}초`
+              : isEn
+                ? `Working ${elapsedSec}s`
+                : `干活中 ${elapsedSec}s`;
       }
     }
   });
@@ -1315,31 +1432,31 @@ async function deliverLocalBridgeReply(
   showToast(successToast, isErrorToast);
 }
 
-const QUICK_GROUP_ROLES: Array<{ id: string; labelZh: string; labelEn: string; prompt: string }> = [
-  { id: "none", labelZh: "不设角色（纯算力）", labelEn: "No Role (Pure Compute)", prompt: "" },
+const QUICK_GROUP_ROLES: Array<{ id: string; labelZh: string; labelEn: string; labelId: string; prompt: string }> = [
+  { id: "none", labelZh: "不设角色（纯算力）", labelEn: "No Role (Pure Compute)", labelId: "Tanpa Peran", prompt: "" },
   {
     id: "researcher",
     labelZh: "调研员",
-    labelEn: "Researcher",
-    prompt: "负责信息检索、资料整理与事实核查，给出结构化要点",
+    labelEn: "Researcher", labelId: "Periset",
+    prompt: "Bertanggung jawab atas pencarian info, penyusunan bahan, dan cek fakta; beri poin terstruktur",
   },
   {
     id: "writer",
     labelZh: "策划/文案",
-    labelEn: "Writer",
-    prompt: "负责方案策划、结构拆解与自然流畅的成稿输出",
+    labelEn: "Writer", labelId: "Perencana/Penulis",
+    prompt: "Bertanggung jawab atas perencanaan, pembagian struktur, dan hasil akhir yang natural dan lancar",
   },
   {
     id: "engineer",
     labelZh: "代码实现",
-    labelEn: "Engineer",
-    prompt: "负责技术方案设计、边界校验与可直接运行的代码实现",
+    labelEn: "Engineer", labelId: "Implementasi Kode",
+    prompt: "Bertanggung jawab atas desain teknis, cek kasus tepi, dan implementasi kode yang langsung bisa jalan",
   },
   {
     id: "reviewer",
     labelZh: "挑刺审核",
-    labelEn: "Reviewer",
-    prompt: "负责从反方与边界角度挑刺，找出漏洞、风险与可优化点",
+    labelEn: "Reviewer", labelId: "Review Kritis",
+    prompt: "Bertanggung jawab mengkritisi dari sisi lawan dan kasus tepi; temukan celah, risiko, dan titik optimasi",
   },
 ];
 
@@ -1351,6 +1468,9 @@ const GROUP_STARTER_TASKS: Array<{
   descEn: string;
   promptZh: string;
   promptEn: string;
+  titleId: string;
+  descId: string;
+  promptId: string;
 }> = [
   {
     id: "compare-research",
@@ -1360,6 +1480,8 @@ const GROUP_STARTER_TASKS: Array<{
     descEn: "Split research dimensions in parallel and synthesize a clear comparison",
     promptZh: "帮我调研对比主流方案的优缺点、适用场景和避坑点，最后汇总成一份可直接落地的推荐清单：",
     promptEn: "Compare the leading options on pros, cons, fit, and pitfalls, then synthesize an actionable recommendation list for: ",
+    titleId: "Riset Perbandingan Multi-Sudut", descId: "Bagi dimensi riset paralel, lalu rangkum kelebihan-kekurangan dan daftar jebakan",
+    promptId: "Bantu riset dan bandingkan kelebihan-kekurangan, skenario cocok, dan jebakan opsi utama, lalu rangkum jadi daftar rekomendasi siap pakai untuk: ",
   },
   {
     id: "split-draft",
@@ -1369,6 +1491,8 @@ const GROUP_STARTER_TASKS: Array<{
     descEn: "Commander splits the goal, members draft parts in parallel, then merges",
     promptZh: "请把下面这个目标拆成可执行子任务，各自认领一块并行产出，最后由总指挥汇总成一版完整方案：",
     promptEn: "Break this goal into clear subtasks, draft each part in parallel, and synthesize one cohesive deliverable: ",
+    titleId: "Bagi Kebutuhan & Draft Paralel", descId: "Commander bagi tugas, tiap akun ambil satu bagian paralel, lalu gabung jadi final",
+    promptId: "Bagi tujuan ini jadi subtugas yang bisa dikerjakan, tiap anggota ambil satu bagian dan hasilkan paralel, lalu commander rangkum jadi satu versi lengkap: ",
   },
   {
     id: "cross-review",
@@ -1378,6 +1502,8 @@ const GROUP_STARTER_TASKS: Array<{
     descEn: "Each member audits for gaps and edge cases, then merges the best revision",
     promptZh: "请从不同视角审阅下面这段内容，分别指出逻辑漏洞、边界问题和改进写法，最后合并成最优版本：",
     promptEn: "Review the content below from different angles—flag logic gaps, edge cases, and better phrasing—then merge into the best version:\n",
+    titleId: "Review Silang Kode / Tulisan", descId: "Akun berbeda cari celah, lengkapi kasus tepi, beri tulisan lebih baik, lalu gabung versi terbaik",
+    promptId: "Review isi berikut dari sudut berbeda — tunjukkan celah logika, masalah kasus tepi, dan tulisan yang lebih baik — lalu gabung jadi versi terbaik:\n",
   },
 ];
 
@@ -1695,7 +1821,7 @@ async function pipelineTick(): Promise<void> {
 
     // Ignore pre-existing stale errors from before this task started
     if (pageErr && pageErr !== task.preExistingError && detectQuotaLimitText(pageErr)) {
-      markAccountVideoCooldown(accId, "auto_quota_limit");
+      markAccountVideoCooldown(accId, "auto_quota_limit", undefined, pageErr);
       delete pipelineState.idleSinceByTask[task.id];
       if (pipelineState.autoRequeueOnLimit && task.attempts < 3) {
         task.status = "requeued";
@@ -1853,7 +1979,7 @@ async function pipelineTick(): Promise<void> {
           } else {
             const errMsg = res?.error || bi("注入 Prompt 失败", "Failed to inject prompt");
             if (detectQuotaLimitText(errMsg)) {
-              markAccountVideoCooldown(acc.id, "auto_quota_limit");
+              markAccountVideoCooldown(acc.id, "auto_quota_limit", undefined, errMsg);
             }
             if (pipelineState.autoRequeueOnLimit && candidateTask.attempts < 3) {
               candidateTask.status = "requeued";
@@ -2122,7 +2248,7 @@ function renderTopBar(): string {
   const hasSidebar = sectionHasSidebar(sec);
   const upd = snapshot.updateState;
 
-  let updateBtnHtml = "";
+  let updateBtnHtml = `<button class="version-pill" id="btn-open-update-modal" data-no-drag="1" title="${bi("查看版本更新、本版新功能与 GitHub 仓库", "Check updates, what's new & GitHub repo", "Lihat versi, yang baru, dan repo GitHub fork")}">v${esc(snapshot.appVersion)}</button>`;
   if (upd?.status === "downloading" || upd?.status === "installing") {
     const pct = Math.round((upd.progress || 0) * 100);
     updateBtnHtml = `<button class="update-pill" id="btn-open-update-modal" data-no-drag="1">${ICO.download} ${t("updating", languagePref)} ${pct}%</button>`;
@@ -2163,6 +2289,7 @@ function renderTopBar(): string {
           <div class="brand-mark">${BRAND_LOGO_SVG}</div>
           <span class="brand-name">Muse Switcher</span>
         </div>
+        ${updateBtnHtml}
       </div>
 
       <nav class="topbar-nav" data-no-drag="1">
@@ -2194,7 +2321,6 @@ function renderTopBar(): string {
       </nav>
 
       <div class="topbar-right">
-        ${updateBtnHtml}
         <div class="topbar-tools-wrap" data-no-drag="1">
           <button type="button" class="topbar-tools-btn ${topbarToolsMenuOpen ? "open " : ""}${topbarToolsMenuOpen || isSplitViewActive() || sec === "usage" || sec === "sync" ? "active" : ""} ${snapshot.relayState?.running ? "has-online-dot" : ""}" id="btn-topbar-tools-menu" aria-expanded="${topbarToolsMenuOpen ? "true" : "false"}" title="${bi("分屏、用量统计、定时任务、迷你窗、手机互联与备份迁移", "Split view, usage, tasks, mini mode, mobile relay & backup")}">
             ${ICO.wrench}
@@ -2243,7 +2369,7 @@ function renderTopBar(): string {
           </div>
         </div>
         <button class="top-icon-btn ${sec === "settings" ? "active" : ""}" data-nav="settings" data-no-drag="1" title="偏好设置与检查更新">${ICO.settings}</button>
-        <button class="top-icon-btn top-lang-btn" id="btn-toggle-lang" data-no-drag="1" data-no-i18n="1" title="${resolveLang(languagePref) === "zh-CN" ? "Switch to English" : "切换为简体中文"}">${resolveLang(languagePref) === "zh-CN" ? "EN" : "中"}</button>
+        <button class="top-icon-btn top-lang-btn" id="btn-toggle-lang" data-no-drag="1" data-no-i18n="1" title="${langToggleButtonTitle()}">${langToggleButtonLabel()}</button>
         <button class="top-icon-btn" id="btn-toggle-theme" data-no-drag="1" title="切换深浅色主题">${isDark ? ICO.sun : ICO.moon}</button>
         <div class="top-divider"></div>
         ${primaryCta}
@@ -2275,8 +2401,8 @@ function renderAccountCard(acc: MuseAccountRecord, idx: number, videoCooldowns: 
             ? "ok"
             : "warn";
   const expiry = formatRemainingExpiry(acc.cookieExpiresAtMs, acc.cookieSessionOnly);
-  const isEnUi = resolveLang(languagePref) === "en-US";
-  const quotaHoverTip = buildQuotaHoverTooltip(acc, isEnUi);
+  const uiLocaleForAcc = resolvedUiLang();
+  const quotaHoverTip = buildQuotaHoverTooltip(acc, uiLocaleForAcc);
   const initial = (acc.alias || "M").slice(0, 1).toUpperCase();
   const grad = avatarGradientFor(acc.id || acc.alias);
 
@@ -2378,7 +2504,7 @@ function renderAccountCard(acc: MuseAccountRecord, idx: number, videoCooldowns: 
     const vidCd = videoCooldowns[acc.id];
     const vidCdPill =
       vidCd && vidCd.untilMs > Date.now()
-        ? `<span class="compact-warm-pill warn" title="${esc(bi(`视频额度冷却中，剩余 ${formatVideoCooldownRemaining(vidCd.untilMs, false)}`, `Video quota cooldown (${formatVideoCooldownRemaining(vidCd.untilMs, true)} left)`))}">${bi("视频冷却", "Vid CD")}</span>`
+        ? `<span class="compact-warm-pill warn" title="${esc(bi(`视频额度冷却中，剩余 ${formatVideoCooldownRemaining(vidCd.untilMs, "zh-CN")}`, `Video quota cooldown (${formatVideoCooldownRemaining(vidCd.untilMs, "en-US")} left)`))}">${bi("视频冷却", "Vid CD")}</span>`
         : "";
     const tagPills =
       acc.tags && acc.tags.length > 0
@@ -2454,7 +2580,7 @@ function renderAccountCard(acc: MuseAccountRecord, idx: number, videoCooldowns: 
           const cached = loadProxyChecks()[acc.id];
           const baseBadge = `<span class="badge muted" title="${esc(maskProxyUrl(acc.proxyUrl))}">${bi("独立代理", "Proxy")}</span>`;
           if (cached && cached.proxyKey === normKey && (cached.exitIp || cached.ok)) {
-            const info = formatProxyCheckBadge(cached, isEnUi);
+            const info = formatProxyCheckBadge(cached, uiLocaleForAcc);
             return `${baseBadge}<span class="badge ${info.stale ? "muted proxy-check-badge stale" : "ok proxy-check-badge"}" title="${esc(info.title)}">${esc(info.label)}</span>`;
           }
           return baseBadge;
@@ -2464,7 +2590,7 @@ function renderAccountCard(acc: MuseAccountRecord, idx: number, videoCooldowns: 
         ${(() => {
           const vidCd = videoCooldowns[acc.id];
           if (!vidCd || vidCd.untilMs <= Date.now()) return "";
-          const rem = formatVideoCooldownRemaining(vidCd.untilMs, isEnUi);
+          const rem = formatVideoCooldownRemaining(vidCd.untilMs, uiLocaleForAcc);
           return `<span class="badge warn" title="${esc(bi("视频额度 7 天冷却中，生产线会自动跳过该号", "Video quota 7-day cooldown; skipped by pipeline"))}">${bi(`视频冷却 ${rem}`, `Vid CD ${rem}`)}</span>`;
         })()}
         ${(acc.tags || []).map((t) => `<span class="acc-tag-pill">${esc(t)}</span>`).join("")}
@@ -2495,9 +2621,8 @@ const COMMUNITY_URL_ZH = "https://museswitcher.org/zh.html#community";
 const COMMUNITY_URL_EN = "https://museswitcher.org/#community";
 
 function renderSidebarCommunityBanner(): string {
-  const isEn = resolveLang(languagePref) === "en-US";
-  const siteUrl = isEn ? WEBSITE_URL_EN : WEBSITE_URL_ZH;
-  const communityUrl = isEn ? COMMUNITY_URL_EN : COMMUNITY_URL_ZH;
+  const siteUrl = resolvedUiLang() === "zh-CN" ? WEBSITE_URL_ZH : WEBSITE_URL_EN;
+  const communityUrl = resolvedUiLang() === "zh-CN" ? COMMUNITY_URL_ZH : COMMUNITY_URL_EN;
   return `
     <div class="gh-dock">
       <button class="gh-dock-btn issue" data-open-url="${siteUrl}" title="${bi("访问 Muse Switcher 官网与生态推荐", "Visit Official Website")}">
@@ -2540,12 +2665,12 @@ function renderSidebar(): string {
     : localToast
       ? `<div class="notice-bar ${localToast.isError ? "error" : ""}">
           <span class="notice-bar-text">${esc(localToast.text)}</span>
-          <button class="notice-bar-close" id="btn-dismiss-notice" title="关闭提示">${ICO.close}</button>
+          <button class="notice-bar-close" id="btn-dismiss-notice" title="${bi("关闭提示", "Dismiss")}">${ICO.close}</button>
         </div>`
       : showSnapshotNotice
         ? `<div class="notice-bar">
             <span class="notice-bar-text">${esc(snapshot.notice!)}</span>
-            <button class="notice-bar-close" id="btn-dismiss-notice" title="关闭提示">${ICO.close}</button>
+            <button class="notice-bar-close" id="btn-dismiss-notice" title="${bi("关闭提示", "Dismiss")}">${ICO.close}</button>
           </div>`
         : "";
 
@@ -2841,12 +2966,27 @@ function renderAccountsStage(): string {
               )
             : bi("生产线", "Pipeline")
         }</button>
-        ${
-          hasMultipleAccounts
-            ? `<button class="btn sm ${isQuotaTight ? "warn-soft" : ""}" id="btn-switch-best-quota" title="自动切换到剩余额度最充裕的账号">${ICO.zap} ${isQuotaTight ? "额度将满 · 切充裕号" : "最充裕号"}</button>
-               <button class="btn sm" id="btn-continue-best" title="提取当前对话上下文，切到额度最充裕账号继续聊">${ICO.cornerUpRight} 续聊</button>`
-            : ""
-        }
+        ${(() => {
+          if (!hasMultipleAccounts) return "";
+          const vcMap = loadVideoCooldowns();
+          const isCurVideoCooled = isVideoCooldownActive(acc.id, vcMap);
+          const videoReadyCandidate = isCurVideoCooled
+            ? snapshot.accounts
+                .filter((a) => {
+                  if (a.id === acc.id || a.authState === "logged_out") return false;
+                  if (isVideoCooldownActive(a.id, vcMap)) return false;
+                  const rem = getAccountRemainingPercent(a);
+                  return rem === null || rem > MIN_AVAILABLE_QUOTA_PCT;
+                })
+                .sort((a, b) => (getAccountRemainingPercent(b) ?? 50) - (getAccountRemainingPercent(a) ?? 50))[0] || null
+            : null;
+          return `${
+            videoReadyCandidate
+              ? `<button class="btn sm warn-soft" id="btn-switch-video-ready" data-target-account="${esc(videoReadyCandidate.id)}" title="${esc(bi(`当前账号处于视频冷却中，一键切到可用视频号「${videoReadyCandidate.alias}」`, `Current account is in video cooldown — switch to ${videoReadyCandidate.alias}`, `Akun ini sedang cooldown video — pindah ke ${videoReadyCandidate.alias} yang siap video`))}">🎬 ${bi("切可用视频号", "Video-Ready", "Siap Video")}</button>`
+              : ""
+          }<button class="btn sm ${isQuotaTight ? "warn-soft" : ""}" id="btn-switch-best-quota" title="自动切换到剩余额度最充裕的账号">${ICO.zap} ${isQuotaTight ? "额度将满 · 切充裕号" : "最充裕号"}</button>
+               <button class="btn sm" id="btn-continue-best" title="提取当前对话上下文，切到额度最充裕账号继续聊">${ICO.cornerUpRight} 续聊</button>`;
+        })()}
         <button class="btn sm" id="btn-open-spaces" title="打开 Muse Spaces">${ICO.layout} Spaces</button>
         <button class="btn sm" id="btn-handoff-space" title="${bi("跨号打开当前页面或 Shared Space（零好友关联）", "Open current page or Shared Space in another account")}">${ICO.share} ${bi("空间接力", "Space Handoff")}</button>
         <button class="btn sm" id="btn-export-md" title="导出当前 Muse 对话为 Markdown">${ICO.download} 导出</button>
@@ -2931,16 +3071,15 @@ function renderAccountsStage(): string {
 
 function renderGroupStage(): string {
   const g = getActiveGroup();
-  const isEn = resolveLang(languagePref) === "en-US";
   if (!g || !snapshot) {
     const tplCards = GROUP_SCENARIO_TEMPLATES.map(
       (tpl) => `
         <button class="grp-tpl-card" data-empty-tpl="${esc(tpl.id)}">
           <div class="grp-tpl-head">
-            <span class="grp-tpl-title">${esc(isEn ? tpl.nameEn : tpl.nameZh)}</span>
-            <span class="badge">${esc(isEn ? tpl.badgeEn : tpl.badgeZh)}</span>
+            <span class="grp-tpl-title">${esc(pickLocaleField(tpl.nameZh, tpl.nameEn, tpl.nameId))}</span>
+            <span class="badge">${esc(pickLocaleField(tpl.badgeZh, tpl.badgeEn, tpl.badgeId))}</span>
           </div>
-          <div class="grp-tpl-desc">${esc(isEn ? tpl.descEn : tpl.descZh)}</div>
+          <div class="grp-tpl-desc">${esc(pickLocaleField(tpl.descZh, tpl.descEn, tpl.descId))}</div>
         </button>
       `
     ).join("");
@@ -3093,9 +3232,9 @@ function renderGroupStage(): string {
             <div class="grp-starter-grid">
               ${GROUP_STARTER_TASKS.map(
                 (st) => `
-                  <button class="grp-starter-card" data-starter-prompt="${esc(isEn ? st.promptEn : st.promptZh)}">
-                    <div class="grp-starter-title">${esc(isEn ? st.titleEn : st.titleZh)}</div>
-                    <div class="grp-starter-desc">${esc(isEn ? st.descEn : st.descZh)}</div>
+                  <button class="grp-starter-card" data-starter-prompt="${esc(pickLocaleField(st.promptZh, st.promptEn, st.promptId))}">
+                    <div class="grp-starter-title">${esc(pickLocaleField(st.titleZh, st.titleEn, st.titleId))}</div>
+                    <div class="grp-starter-desc">${esc(pickLocaleField(st.descZh, st.descEn, st.descId))}</div>
                   </button>
                 `
               ).join("")}
@@ -3107,10 +3246,10 @@ function renderGroupStage(): string {
               (tpl) => `
                 <button class="grp-tpl-card" data-apply-live-tpl="${esc(tpl.id)}">
                   <div class="grp-tpl-head">
-                    <span class="grp-tpl-title">${esc(isEn ? tpl.nameEn : tpl.nameZh)}</span>
-                    <span class="badge">${esc(isEn ? tpl.badgeEn : tpl.badgeZh)}</span>
+                    <span class="grp-tpl-title">${esc(pickLocaleField(tpl.nameZh, tpl.nameEn, tpl.nameId))}</span>
+                    <span class="badge">${esc(pickLocaleField(tpl.badgeZh, tpl.badgeEn, tpl.badgeId))}</span>
                   </div>
-                  <div class="grp-tpl-desc">${esc(isEn ? tpl.descEn : tpl.descZh)}</div>
+                  <div class="grp-tpl-desc">${esc(pickLocaleField(tpl.descZh, tpl.descEn, tpl.descId))}</div>
                 </button>
               `
             ).join("")}
@@ -3139,7 +3278,43 @@ function renderGroupStage(): string {
         <div class="subbar">
           <span class="subbar-title">${esc(g.name)}</span>
           <span class="badge muted">${g.members.length} ${bi("成员", "members")}</span>
-          <span class="badge ok" title="${bi("每个群成员都在独立副聊天室中执行任务，不会打乱各自的日常单聊记录", "Each member runs in an isolated side thread without mixing with your main chats")}">${ICO.shield} ${bi("独立副聊天室 · 不混主聊", "Isolated Side Threads")}</span>
+          ${(() => {
+            const museMembers = g.members.filter((m) => m.kind === "muse");
+            if (museMembers.length === 0) {
+              return `<span class="badge ok" title="${bi("外部 API / CLI 成员自带独立对话上下文", "External API / CLI members use isolated chat context", "Anggota API / CLI eksternal memakai konteks chat terisolasi")}">${ICO.shield} ${bi("独立上下文", "Isolated Context", "Konteks Terisolasi")}</span>`;
+            }
+            const boundSet = new Set<string>();
+            const rawBindings = g.threadBindings as typeof g.threadBindings | Record<string, string> | undefined;
+            if (Array.isArray(rawBindings)) {
+              for (const b of rawBindings) {
+                if (b?.member?.kind === "muse" && Boolean(b.threadUrl?.trim())) {
+                  boundSet.add(b.member.id);
+                }
+              }
+            } else if (rawBindings && typeof rawBindings === "object") {
+              for (const [k, url] of Object.entries(rawBindings)) {
+                if (typeof url === "string" && url.trim() && k.startsWith("muse:")) {
+                  boundSet.add(k.slice(5));
+                }
+              }
+            }
+            const boundCount = museMembers.filter((m) => boundSet.has(m.id)).length;
+            const totalMuse = museMembers.length;
+            const allBound = boundCount === totalMuse;
+            const cls = allBound ? "ok" : boundCount > 0 ? "warn" : "muted";
+            const label = allBound
+              ? bi(`独立旁聊 ${boundCount}/${totalMuse} 就绪`, `Side Threads ${boundCount}/${totalMuse} Ready`, `Side-Chat ${boundCount}/${totalMuse} Siap`)
+              : boundCount > 0
+                ? bi(`独立旁聊 ${boundCount}/${totalMuse} 已绑定`, `Side Threads ${boundCount}/${totalMuse} Bound`, `Side-Chat ${boundCount}/${totalMuse} Terikat`)
+                : bi(`独立旁聊 0/${totalMuse} 待初始化`, `Side Threads 0/${totalMuse} Pending`, `Side-Chat 0/${totalMuse} Menunggu`);
+            const detailLines = museMembers.map((m) => {
+              const acc = snapshot?.accounts.find((a) => a.id === m.id);
+              const name = acc?.alias || m.id.slice(0, 8);
+              return `${boundSet.has(m.id) ? "✓" : "○"} ${name}`;
+            });
+            const tip = `${bi("每个 Muse 成员在独立副聊天室中执行，未建好旁聊前绝不回落主聊：", "Each Muse member runs in a dedicated side thread (fail-closed, never falls back to main chat):", "Tiap anggota Muse jalan di side-chat khusus (fail-closed, tidak pernah jatuh ke chat utama):")}\n${detailLines.join(" · ")}`;
+            return `<span class="badge ${cls}" title="${esc(tip)}">${ICO.shield} ${label}</span>`;
+          })()}
           ${(() => {
             const boundSpace = getGroupBoundSpace(g.id);
             return boundSpace
@@ -4258,11 +4433,18 @@ function renderMuseCodeStage(): string {
 function formatHourAxisLabel(ms: number): string {
   const d = new Date(ms);
   const h = d.getHours();
-  if (resolveLang(languagePref) === "en-US") {
+  const axisLang = resolvedUiLang();
+  if (axisLang === "en-US") {
     if (h === 0) return "12 AM";
     if (h < 12) return `${h} AM`;
     if (h === 12) return "12 PM";
     return `${h - 12} PM`;
+  }
+  if (axisLang === "ko-KR") {
+    if (h === 0) return "오전 12시";
+    if (h < 12) return `오전 ${h}시`;
+    if (h === 12) return "오후 12시";
+    return `오후 ${h - 12}시`;
   }
   if (h === 0) return "凌晨0时";
   if (h < 6) return `凌晨${h}时`;
@@ -5339,7 +5521,6 @@ function renderSettingsStage(): string {
   if (!snapshot) return `<main class="stage"></main>`;
   const st = snapshot.settings;
   const upd = snapshot.updateState;
-  const isChecking = upd?.status === "checking";
   const isUpdating = upd?.status === "downloading" || upd?.status === "installing";
   const pct = Math.round((upd?.progress || 0) * 100);
 
@@ -5354,51 +5535,19 @@ function renderSettingsStage(): string {
               <h1>${t("settingsTitle", languagePref)}</h1>
               <p>Muse Switcher v${esc(snapshot.appVersion)} · ${isWinPlatform() ? "Native Windows Tauri + WebView2" : "Native macOS AppKit + WKWebView"}</p>
             </div>
+            <div class="field-row">
+              <button class="btn sm ${upd?.hasUpdate || isUpdating ? "primary" : ""}" id="btn-open-update-modal-settings">
+                ${
+                  isUpdating
+                    ? `${ICO.download} ${bi(`更新中 ${pct}%`, `Updating ${pct}%`, `Memperbarui ${pct}%`)}`
+                    : upd?.hasUpdate
+                      ? `${ICO.download} ${bi(`升级 v${esc(upd.latestVersion || "")}`, `Update v${esc(upd.latestVersion || "")}`, `Perbarui v${esc(upd.latestVersion || "")}`)}`
+                      : `${ICO.sparkles} ${bi("版本与更新中心", "Updates", "Versi & Pembaruan")}`
+                }
+              </button>
+            </div>
           </div>
           ${noticeHtml}
-
-          <div class="panel-card">
-            <div class="panel-card-head">
-              <div>
-                <div class="panel-card-title">
-                  ${ICO.sparkles} 软件更新与自动升级
-                  <span class="badge muted">当前 v${esc(snapshot.appVersion)}</span>
-                  ${
-                    upd?.hasUpdate && upd.latestVersion
-                      ? `<span class="badge">新版本 v${esc(upd.latestVersion)}</span>`
-                      : upd?.status === "up_to_date"
-                        ? `<span class="badge ok">已是最新</span>`
-                        : ""
-                  }
-                </div>
-                <div class="panel-card-desc">${esc(upd?.message || "从 GitHub Releases 检查新版本，并支持一键下载、自动替换与重启。")}</div>
-              </div>
-              <div class="field-row">
-                <button class="btn sm" id="btn-check-updates" ${isChecking || isUpdating ? "disabled" : ""}>${ICO.refresh} ${isChecking ? "检查中…" : "检查更新"}</button>
-                <button class="btn sm ghost" id="btn-open-whats-new">${ICO.sparkles} ${bi("查看本版新功能", "What's New")}</button>
-                ${
-                  upd?.hasUpdate
-                    ? `<button class="btn sm primary" id="btn-open-update-modal-settings" ${isUpdating ? "disabled" : ""}>${ICO.download} ${isUpdating ? `更新中 ${pct}%` : "立即自动更新"}</button>`
-                    : ""
-                }
-              </div>
-            </div>
-            ${
-              isUpdating
-                ? `<div class="update-banner">
-                    <div class="quota-row"><strong data-upd-progress-msg="1">${esc(upd?.message || "正在更新…")}</strong><span data-upd-progress-pct="1">${pct}%</span></div>
-                    <div class="quota-bar"><div class="quota-fill" data-upd-progress-bar="1" style="width:${pct}%"></div></div>
-                  </div>`
-                : ""
-            }
-            <div class="toggle-row" style="border-top:1px solid var(--border);padding-top:10px">
-              <div>
-                <strong>启动时自动检查更新</strong>
-                <small>后台静默检测 GitHub Releases 新版本，有更新时在顶部栏轻提示。</small>
-              </div>
-              <input type="checkbox" class="switch" id="set-auto-updates" ${st.autoCheckUpdates !== false ? "checked" : ""} />
-            </div>
-          </div>
 
           <div class="panel-card">
             <div class="panel-card-title">常规与保活</div>
@@ -5461,10 +5610,13 @@ function renderSettingsStage(): string {
             </div>
             <div class="toggle-row">
               <div>
-                <strong>后台任务完成与授权提醒（macOS 系统通知）</strong>
-                <small>当后台或最小化的 Muse 账号完成回复，或等待授权确认时，发送系统通知，点击直达对应账号。</small>
+                <strong>${bi("后台任务完成与授权提醒（系统桌面通知）", "Background Completion & Approval Alerts (Desktop Notification)", "Peringatan Selesai & Persetujuan (Notifikasi Desktop)")}</strong>
+                <small>${bi("当后台或最小化的 Muse 账号完成回复，或等待授权确认时，发送系统原生通知（支持 macOS 与 Windows）。", "Send native macOS / Windows desktop notifications when a background or minimized Muse account finishes replying or waits for approval.", "Kirim notifikasi desktop asli macOS / Windows saat akun Muse di background atau diminimalkan selesai membalas atau menunggu persetujuan.")}</small>
               </div>
-              <input type="checkbox" class="switch" id="set-desktop-notify" ${st.desktopNotifications !== false ? "checked" : ""} />
+              <div style="display:flex;align-items:center;gap:8px">
+                <button class="btn xs ghost" id="btn-test-desktop-notify" type="button">${bi("测试通知", "Test", "Tes")}</button>
+                <input type="checkbox" class="switch" id="set-desktop-notify" ${st.desktopNotifications !== false ? "checked" : ""} />
+              </div>
             </div>
             <div class="toggle-row">
               <div>
@@ -5513,6 +5665,8 @@ function renderSettingsStage(): string {
                 <option value="auto" ${languagePref === "auto" ? "selected" : ""}>${t("settingsLangAuto", languagePref)}</option>
                 <option value="zh-CN" ${languagePref === "zh-CN" ? "selected" : ""}>简体中文</option>
                 <option value="en-US" ${languagePref === "en-US" ? "selected" : ""}>English</option>
+                <option value="id-ID" ${languagePref === "id-ID" ? "selected" : ""}>Bahasa Indonesia</option>
+                <option value="ko-KR" ${languagePref === "ko-KR" ? "selected" : ""}>한국어</option>
               </select>
             </div>
             <div class="toggle-row">
@@ -5576,7 +5730,7 @@ function renderSettingsStage(): string {
               </div>
               <div class="field-row">
                 <button class="btn sm primary" data-open-url="${GITHUB_REPO_URL}">${ICO.github} Star</button>
-                <button class="btn sm" data-open-url="${resolveLang(languagePref) === "en-US" ? COMMUNITY_URL_EN : COMMUNITY_URL_ZH}">${ICO.accounts} ${bi("交流群", "Community")}</button>
+                <button class="btn sm" data-open-url="${resolvedUiLang() === "zh-CN" ? COMMUNITY_URL_ZH : COMMUNITY_URL_EN}">${ICO.accounts} ${bi("交流群", "Community")}</button>
                 <button class="btn sm" data-open-url="${GITHUB_ISSUE_URL}">${ICO.messageCircle} ${bi("提 Issue", "Issue")}</button>
                 <button class="btn sm" id="btn-export-diagnostics" title="${bi("导出脱敏后的版本、缩放、代理结构与近期错误，便于提 Issue 排障", "Export redacted version, scaling, proxy shapes (no credentials), and recent errors")}">${ICO.download} ${bi("导出脱敏诊断", "Export Diagnostics")}</button>
               </div>
@@ -5887,18 +6041,23 @@ function renderModal(): string {
       <div class="${modalBackdropCls}" id="modal-backdrop">
         <div class="${modalBoxCls}">
           <div class="modal-head">
-            <span>软件更新 · Muse Switcher</span>
+            <span>${bi("版本与更新中心 · Muse Switcher", "Updates · Muse Switcher", "Versi & Pembaruan · Muse Switcher")}</span>
             <button class="icon-op" id="btn-close-modal">${ICO.close}</button>
           </div>
           <div class="modal-body">
-            <div class="field-row" style="flex-wrap:wrap">
-              <span class="badge muted">当前 v${esc(snapshot.appVersion)}</span>
-              ${
-                upd?.latestVersion
-                  ? `${ICO.arrowRight}<span class="badge ${upd.hasUpdate ? "" : "ok"}">最新 v${esc(upd.latestVersion)}</span>`
-                  : ""
-              }
-              ${upd?.assetSize ? `<span class="hint-text">安装包约 ${esc(formatBytes(upd.assetSize))}</span>` : ""}
+            <div class="field-row" style="flex-wrap:wrap;justify-content:space-between">
+              <div class="field-row" style="flex-wrap:wrap">
+                <span class="badge muted">${bi("当前", "Current", "Saat Ini")} v${esc(snapshot.appVersion)}</span>
+                ${
+                  upd?.latestVersion
+                    ? `${ICO.arrowRight}<span class="badge ${upd.hasUpdate ? "" : "ok"}">${upd.hasUpdate ? bi("发现新版本", "New", "Versi Baru") : bi("已是最新", "Latest", "Terbaru")} v${esc(upd.latestVersion)}</span>`
+                    : upd?.status === "up_to_date"
+                      ? `<span class="badge ok">${bi("已是最新", "Up to date", "Sudah Terbaru")}</span>`
+                      : ""
+                }
+                ${upd?.assetSize ? `<span class="hint-text">${bi("安装包约", "Size", "Ukuran installer")} ${esc(formatBytes(upd.assetSize))}</span>` : ""}
+              </div>
+              <button class="btn xs ghost" id="btn-open-whats-new">${ICO.sparkles} ${bi("本版新功能", "What's New", "Yang Baru")}</button>
             </div>
             ${upd?.releaseTitle ? `<div style="font-weight:700;font-size:14px">${esc(upd.releaseTitle)}</div>` : ""}
             ${
@@ -5913,26 +6072,43 @@ function renderModal(): string {
                       <div>${esc(upd.message || "网络连接中断，下载未完成")}</div>
                       <div class="err-tip">点击下方「重试自动更新」将自动启用兼容通道重试；若网络仍受限，可点「前往 GitHub」手动下载安装包覆盖安装。</div>
                     </div>`
-                  : `<div class="hint-text">${esc(upd?.message || "")}</div>`
+                  : `<div class="hint-text">${esc(upd?.message || bi("点击下方「重新检查」即可从 GitHub Releases 获取最新版本。", "Click Check for Updates to fetch the latest GitHub Release.", "Klik Cek Pembaruan di bawah untuk memeriksa rilis fork chen-rey terbaru di GitHub."))}</div>`
             }
             ${
               upd?.releaseNotes
                 ? `<div class="release-notes-box" data-no-i18n="1">${esc(pickLocalizedReleaseNotes(upd.releaseNotes, resolveLang(languagePref)))}</div>`
                 : ""
             }
+            <div class="toggle-row" style="border-top:1px solid var(--border);padding-top:10px;margin-top:4px">
+              <div>
+                <strong>${bi("启动时自动检查更新", "Auto-check updates on launch", "Cek pembaruan otomatis saat aplikasi dibuka")}</strong>
+                <small>${bi("有新版本时在左上角版本号处自动高亮提示", "Highlights the top-left version badge when a new release is ready", "Lencana versi di kiri atas menyala bila rilis fork baru tersedia")}</small>
+              </div>
+              <input type="checkbox" class="switch" id="set-auto-updates" ${snapshot.settings.autoCheckUpdates === true ? "checked" : ""} />
+            </div>
+            <div class="update-star-card">
+              <div class="update-star-copy">
+                <strong>${ICO.github} ${bi("Muse Switcher 完全免费开源", "Muse Switcher is Free & Open Source", "Muse Switcher gratis & open source (MIT)")}</strong>
+                <span>${bi("如果多号切换、群聊协作或自动审批帮到了你，欢迎顺手去 GitHub 点个 Star，这是我们持续迭代的最大动力。", "If Muse Switcher saves you time, a GitHub Star helps more people discover it and keeps updates coming.", "Fork chen-rey dari proyek asli lucaisgrowing. Kalau aplikasi ini membantu, beri Star di repo aslinya sebagai terima kasih ke developer-nya.")}</span>
+              </div>
+              <div class="update-star-actions">
+                <button class="btn sm update-star-btn" data-open-url="${GITHUB_REPO_URL}">★ ${bi("去 GitHub 点个 Star", "Star on GitHub", "Star Repo Asli")}</button>
+                <button class="btn xs ghost" data-open-url="${GITHUB_ISSUE_URL}">${bi("提建议 / 报 Bug", "Feedback", "Saran / Lapor Bug")}</button>
+              </div>
+            </div>
           </div>
           <div class="modal-foot">
             ${
               upd?.releaseUrl
-                ? `<button class="btn" id="btn-open-release-url">前往 GitHub</button>`
+                ? `<button class="btn" id="btn-open-release-url">${bi("查看 Release", "View Release", "Lihat Rilis")}</button>`
                 : ""
             }
             ${
               upd?.hasUpdate && upd.downloadUrl
                 ? `<button class="btn" id="btn-dismiss-update-later" ${isBusy ? "disabled" : ""}>稍后再说</button>
                    <button class="btn primary" id="btn-install-update-now" ${isBusy ? "disabled" : ""}>${ICO.download} ${isBusy ? "正在更新…" : upd.status === "error" ? "重试自动更新" : "立即自动更新并重启"}</button>`
-                : `<button class="btn" id="btn-modal-recheck" ${isBusy ? "disabled" : ""}>${ICO.refresh} 重新检查</button>
-                   <button class="btn primary" id="btn-cancel-modal">知道了</button>`
+                : `<button class="btn" id="btn-modal-recheck" ${isBusy ? "disabled" : ""}>${ICO.refresh} ${bi("检查更新", "Check Updates", "Cek Pembaruan")}</button>
+                   <button class="btn primary" id="btn-cancel-modal">${bi("关闭", "Close")}</button>`
             }
           </div>
         </div>
@@ -5969,7 +6145,6 @@ function renderModal(): string {
             <div class="field">
               <label>${bi("独立代理 / 本地 VPN 节点（选填，支持 HTTP / SOCKS5 或粘贴 ip:port:user:pass）", "Per-Account Proxy / Local VPN (optional; supports HTTP / SOCKS5 or ip:port:user:pass)")}</label>
               ${(() => {
-                const isEn = resolveLang(languagePref) === "en-US";
                 const reused: string[] = [];
                 const seen = new Set<string>(LOCAL_PROXY_PRESETS.map((p) => p.url));
                 for (const acc of snapshot.accounts) {
@@ -6003,7 +6178,7 @@ function renderModal(): string {
                     <optgroup label="${bi("常用本地代理 / VPN 端口", "Common Local VPN / Proxy Ports")}">
                       ${LOCAL_PROXY_PRESETS.map(
                         (p) =>
-                          `<option value="${esc(p.url)}" ${selectedVal === p.url ? "selected" : ""}>${esc(isEn ? p.labelEn : p.labelZh)}</option>`
+                          `<option value="${esc(p.url)}" ${selectedVal === p.url ? "selected" : ""}>${esc(pickLocaleField(p.labelZh, p.labelEn, p.labelId))}</option>`
                       ).join("")}
                     </optgroup>
                     <option value="__custom__" ${selectedVal === "__custom__" ? "selected" : ""}>${bi("自定义代理地址…", "Custom Proxy URL…")}</option>
@@ -6019,7 +6194,6 @@ function renderModal(): string {
             <div class="field">
               <label>${bi("锁定时区（选填，建议与代理/VPN 所在地区一致）", "Lock Time Zone (optional, match your VPN/proxy region)")}</label>
               ${(() => {
-                const isEn = resolveLang(languagePref) === "en-US";
                 const curTz = (modal.timezone || "").trim();
                 const inTzPresets = COMMON_TIMEZONE_PRESETS.some((z) => z.value === curTz);
                 const selectedTz = inTzPresets ? curTz : "__custom__";
@@ -6027,7 +6201,7 @@ function renderModal(): string {
                   <select id="m-acc-tz-select" class="input" style="margin-bottom:${selectedTz === "__custom__" ? "6px" : "0"}">
                     ${COMMON_TIMEZONE_PRESETS.map(
                       (z) =>
-                        `<option value="${esc(z.value)}" ${selectedTz === z.value ? "selected" : ""}>${esc(isEn ? z.labelEn : z.labelZh)}</option>`
+                        `<option value="${esc(z.value)}" ${selectedTz === z.value ? "selected" : ""}>${esc(pickLocaleField(z.labelZh, z.labelEn, z.labelId))}</option>`
                     ).join("")}
                     <option value="__custom__" ${selectedTz === "__custom__" ? "selected" : ""}>${bi("自定义 IANA 时区…", "Custom IANA Time Zone…")}</option>
                   </select>
@@ -6195,7 +6369,6 @@ function renderModal(): string {
   }
 
   if (modal.kind === "group") {
-    const isEn = resolveLang(languagePref) === "en-US";
     const allCandidates: Array<{ key: MemberKey; label: string; tag: string }> = [
       ...snapshot.accounts.map((a) => ({
         key: { kind: "muse" as const, id: a.id },
@@ -6228,12 +6401,12 @@ function renderModal(): string {
                      <div class="grp-tpl-pills">
                        ${GROUP_SCENARIO_TEMPLATES.map(
                          (tpl) =>
-                           `<button class="chip ${modal!.kind === "group" && modal!.templateId === tpl.id ? "active" : ""}" data-modal-tpl="${esc(tpl.id)}">${esc(isEn ? tpl.nameEn : tpl.nameZh)}</button>`
+                           `<button class="chip ${modal!.kind === "group" && modal!.templateId === tpl.id ? "active" : ""}" data-modal-tpl="${esc(tpl.id)}">${esc(pickLocaleField(tpl.nameZh, tpl.nameEn, tpl.nameId))}</button>`
                        ).join("")}
                      </div>
                      ${
                        activeTpl
-                         ? `<div class="grp-tpl-preview">${esc(isEn ? activeTpl.descEn : activeTpl.descZh)}</div>`
+                         ? `<div class="grp-tpl-preview">${esc(pickLocaleField(activeTpl.descZh, activeTpl.descEn, activeTpl.descId))}</div>`
                          : ""
                      }
                    </div>`
@@ -6275,7 +6448,7 @@ function renderModal(): string {
                                   ? `<div class="member-quick-roles">
                                        ${QUICK_GROUP_ROLES.map((qr) => {
                                          const active = qr.prompt === "" ? curRole.trim() === "" : curRole.trim() === qr.prompt;
-                                         return `<button type="button" class="chip xs ${active ? "active" : ""}" data-quick-role="${esc(mid)}" data-role-val="${esc(qr.prompt)}">${esc(isEn ? qr.labelEn : qr.labelZh)}</button>`;
+                                         return `<button type="button" class="chip xs ${active ? "active" : ""}" data-quick-role="${esc(mid)}" data-role-val="${esc(qr.prompt)}">${esc(pickLocaleField(qr.labelZh, qr.labelEn, qr.labelId))}</button>`;
                                        }).join("")}
                                      </div>`
                                   : ""
@@ -7196,7 +7369,6 @@ function renderModal(): string {
 
   if (modal.kind === "whats_new") {
     const rel = getWhatsNewForVersion(modal.version) || getLatestWhatsNew();
-    const isEn = resolveLang(languagePref) === "en-US";
     const total = Math.max(1, rel.items.length);
     const idx = Math.max(0, Math.min(total - 1, modal.stepIndex ?? 0));
     const item = rel.items[idx];
@@ -7206,21 +7378,21 @@ function renderModal(): string {
     return `
       <div class="wn-spotlight-layer" id="wn-spotlight-layer">
         <div class="wn-spotlight-ring" id="wn-spotlight-ring"></div>
-        <div class="wn-popover" id="wn-popover" role="dialog" aria-label="${esc(isEn ? item.titleEn : item.titleZh)}">
+        <div class="wn-popover" id="wn-popover" role="dialog" aria-label="${esc(pickLocaleField(item.titleZh, item.titleEn, item.titleId))}">
           <div class="wn-popover-head">
-            <span class="badge ok">${esc(isEn ? item.badgeEn : item.badgeZh)}</span>
+            <span class="badge ok">${esc(pickLocaleField(item.badgeZh, item.badgeEn, item.badgeId))}</span>
             <span class="wn-step-label">${idx + 1} / ${total}</span>
             <span class="spacer"></span>
             <button class="icon-op" id="btn-whats-new-skip" title="${bi("跳过指引", "Skip tour")}">${ICO.close}</button>
           </div>
-          <div class="wn-popover-title">${esc(isEn ? item.titleEn : item.titleZh)}</div>
-          <div class="wn-popover-desc">${esc(isEn ? item.descEn : item.descZh)}</div>
+          <div class="wn-popover-title">${esc(pickLocaleField(item.titleZh, item.titleEn, item.titleId))}</div>
+          <div class="wn-popover-desc">${esc(pickLocaleField(item.descZh, item.descEn, item.descId))}</div>
           <div class="wn-popover-foot">
             <div class="wn-step-dots">${dotsHtml}</div>
             <div class="wn-popover-btns">
               ${
                 item.action
-                  ? `<button class="btn xs" data-whats-new-action="${esc(item.action)}">${esc(isEn ? item.actionLabelEn || "Try it" : item.actionLabelZh || "打开看看")}</button>`
+                  ? `<button class="btn xs" data-whats-new-action="${esc(item.action)}">${esc(pickLocaleField(item.actionLabelZh || "打开看看", item.actionLabelEn || "Try it", item.actionLabelId || "Coba"))}</button>`
                   : ""
               }
               ${idx > 0 ? `<button class="btn xs" id="btn-whats-new-prev">${bi("上一步", "Back")}</button>` : ""}
@@ -7504,8 +7676,8 @@ function render(): void {
         existingFeed.scrollHeight - existingFeed.scrollTop - existingFeed.clientHeight < 96;
       const prevFeedTop = existingFeed.scrollTop;
       existingFeed.innerHTML = nextFeedHtml;
-      if (resolvedLang === "en-US") {
-        applyEnglishDomPass(existingFeed);
+      if (resolvedLang !== "zh-CN") {
+        applyLocaleDomPass(existingFeed, resolvedLang);
       }
       bindGroupFeedEvents();
       if (wasNearBottom) existingFeed.scrollTop = existingFeed.scrollHeight;
@@ -7556,8 +7728,8 @@ function render(): void {
   lastRenderedGroupShellNoFeed = hasFeedMarkers ? nextShellNoFeed : "";
   root.innerHTML = nextHtml;
   modalNeedsAnim = false;
-  if (resolvedLang === "en-US") {
-    applyEnglishDomPass(root);
+  if (resolvedLang !== "zh-CN") {
+    applyLocaleDomPass(root, resolvedLang);
   }
 
   bindEvents();
@@ -7614,7 +7786,6 @@ function openAddAccountModal(): Promise<void> {
 }
 
 function openCreateGroupModal(template?: GroupScenarioTemplate): Promise<void> {
-  const isEn = resolveLang(languagePref) === "en-US";
   const defaultMembers: MemberKey[] = [
     ...(snapshot?.accounts.slice(0, 3).map((a) => ({ kind: "muse" as const, id: a.id })) || []),
     ...(snapshot?.externalAgents.slice(0, 2).map((e) => ({
@@ -7624,18 +7795,18 @@ function openCreateGroupModal(template?: GroupScenarioTemplate): Promise<void> {
   ].slice(0, template ? 3 : 2);
   const initialRoles: Record<string, string> = {};
   if (template) {
-    for (const r of applyGroupTemplateToMembers(template, defaultMembers)) {
+    for (const r of applyGroupTemplateToMembers(template, defaultMembers, resolveLang(languagePref))) {
       initialRoles[memberId(r.member)] = r.role;
     }
   }
   return openModal({
     kind: "group",
     editingId: null,
-    name: template ? (isEn ? template.nameEn : template.nameZh) : "",
+    name: template ? pickLocaleField(template.nameZh, template.nameEn, template.nameId) : "",
     members: defaultMembers,
     templateId: template?.id || null,
     workflowMode: template?.workflowMode || "commander",
-    sharedContext: template?.sharedContext,
+    sharedContext: resolveLang(languagePref) === "id-ID" ? template?.sharedContextId : template?.sharedContext,
     memberRoles: initialRoles,
     rolesDirty: false,
   });
@@ -7731,9 +7902,9 @@ function bindGroupFeedEvents(): void {
         await api.updateGroupWorkflow(g.id, tpl.workflowMode, 2);
         await api.updateGroupKnowledge({
           groupId: g.id,
-          sharedContext: tpl.sharedContext,
+          sharedContext: resolveLang(languagePref) === "id-ID" ? tpl.sharedContextId : tpl.sharedContext,
           sharedSkills: g.sharedSkills,
-          memberRoles: applyGroupTemplateToMembers(tpl, g.members),
+          memberRoles: applyGroupTemplateToMembers(tpl, g.members, resolveLang(languagePref)),
         });
         showToast(bi(`已套用「${tpl.nameZh}」场景模板`, `Applied "${tpl.nameEn}" template`));
       });
@@ -8040,9 +8211,10 @@ function bindEvents(): void {
   });
 
   document.getElementById("btn-toggle-lang")?.addEventListener("click", () => {
-    const next: LanguageMode = resolveLang(languagePref) === "zh-CN" ? "en-US" : "zh-CN";
+    const next = cycleLanguageMode();
     languagePref = next;
     saveLanguagePref(next);
+    syncLanguageToBackend();
     render();
   });
 
@@ -8262,8 +8434,9 @@ function bindEvents(): void {
           const isDark = document.documentElement.dataset.theme === "dark";
           await runAction(() => api.updateSettings({ theme: isDark ? "light" : "dark" }));
         } else if (act === "lang") {
-          languagePref = resolveLang(languagePref) === "zh-CN" ? "en-US" : "zh-CN";
+          languagePref = cycleLanguageMode();
           saveLanguagePref(languagePref);
+          syncLanguageToBackend();
           render();
         } else if (act === "lock") {
           lockAppNow();
@@ -8404,9 +8577,9 @@ function bindEvents(): void {
 
   document.querySelectorAll<HTMLElement>("[data-select-account]").forEach((el) => {
     const accId = el.dataset.selectAccount!;
-    el.onclick = () => {
-      void runAction(() => api.selectAccount(accId));
-    };
+    // Click selection is delegated once in setupNativeWindowInteractions().
+    // Per-card handlers are lost when a background snapshot re-renders the
+    // sidebar between mousedown and mouseup while an account is working.
     el.addEventListener("contextmenu", (e) => {
       if (!snapshot || accId === snapshot.activeAccountId || snapshot.accounts.length < 2) return;
       e.preventDefault();
@@ -8661,6 +8834,12 @@ function bindEvents(): void {
   document.getElementById("btn-muse-copy-url")?.addEventListener("click", () => {
     void runAction(() => api.copyActiveMuseUrl());
   });
+  document.getElementById("btn-switch-video-ready")?.addEventListener("click", (e) => {
+    const targetId = (e.currentTarget as HTMLElement)?.dataset.targetAccount;
+    if (targetId) {
+      void runAction(() => api.selectAccount(targetId));
+    }
+  });
   document.getElementById("btn-switch-best-quota")?.addEventListener("click", () => {
     void runAction(() => api.switchToBestQuotaAccount());
   });
@@ -8754,9 +8933,9 @@ function bindEvents(): void {
         await api.updateGroupWorkflow(g.id, tpl.workflowMode, g.maxRelayHops || 2);
         await api.updateGroupKnowledge({
           groupId: g.id,
-          sharedContext: tpl.sharedContext,
+          sharedContext: resolveLang(languagePref) === "id-ID" ? tpl.sharedContextId : tpl.sharedContext,
           sharedSkills: g.sharedSkills,
-          memberRoles: applyGroupTemplateToMembers(tpl, g.members),
+          memberRoles: applyGroupTemplateToMembers(tpl, g.members, resolveLang(languagePref)),
         });
       }, bi(`已套用模板「${tpl.nameZh}」（指挥官模式与角色分工已就绪）`, `Applied "${tpl.nameEn}" template`));
     };
@@ -9870,6 +10049,16 @@ function bindEvents(): void {
       api.updateSettings({ desktopNotifications: (e.target as HTMLInputElement).checked })
     );
   });
+  document.getElementById("btn-test-desktop-notify")?.addEventListener("click", () => {
+    void runAction(async () => {
+      const res = await api.sendTestNotification();
+      if (res?.ok) {
+        showToast(bi("已发送测试系统通知，请留意系统通知中心", "Test desktop notification sent", "Notifikasi tes terkirim, cek pusat notifikasi sistem"));
+      } else {
+        showToast(res?.error || bi("发送测试通知失败，请检查系统通知权限", "Failed to send test notification", "Gagal mengirim notifikasi tes, cek izin notifikasi sistem"));
+      }
+    });
+  });
   document.getElementById("set-tray")?.addEventListener("change", (e) => {
     void runAction(() => api.updateSettings({ minimizeToTray: (e.target as HTMLInputElement).checked }));
   });
@@ -9902,6 +10091,7 @@ function bindEvents(): void {
     const next = (e.target as HTMLSelectElement).value as LanguageMode;
     languagePref = next;
     saveLanguagePref(next);
+    syncLanguageToBackend();
     render();
   });
   document.getElementById("set-theme")?.addEventListener("change", (e) => {
@@ -10868,7 +11058,6 @@ function bindEvents(): void {
       el.onclick = () => {
         const tpl = GROUP_SCENARIO_TEMPLATES.find((t) => t.id === el.dataset.modalTpl);
         if (!tpl) return;
-        const isEn = resolveLang(languagePref) === "en-US";
         syncNameDraft();
         m.members = syncOrderedMembers();
         if (m.templateId === tpl.id) {
@@ -10878,11 +11067,11 @@ function bindEvents(): void {
           m.memberRoles = {};
         } else {
           m.templateId = tpl.id;
-          m.name = isEn ? tpl.nameEn : tpl.nameZh;
+          m.name = pickLocaleField(tpl.nameZh, tpl.nameEn, tpl.nameId);
           m.workflowMode = tpl.workflowMode;
           m.sharedContext = tpl.sharedContext;
           const mapped: Record<string, string> = {};
-          for (const r of applyGroupTemplateToMembers(tpl, m.members)) {
+          for (const r of applyGroupTemplateToMembers(tpl, m.members, resolveLang(languagePref))) {
             mapped[memberId(r.member)] = r.role;
           }
           m.memberRoles = mapped;
@@ -10926,12 +11115,12 @@ function bindEvents(): void {
               await api.updateGroupWorkflow(newId, tpl.workflowMode, 2);
               await api.updateGroupKnowledge({
                 groupId: newId,
-                sharedContext: tpl.sharedContext,
+                sharedContext: resolveLang(languagePref) === "id-ID" ? tpl.sharedContextId : tpl.sharedContext,
                 sharedSkills: [],
                 memberRoles:
                   customRoles.length > 0 || m.rolesDirty
                     ? customRoles
-                    : applyGroupTemplateToMembers(tpl, members),
+                    : applyGroupTemplateToMembers(tpl, members, resolveLang(languagePref)),
               });
             } else if (customRoles.length > 0) {
               await api.updateGroupKnowledge({
@@ -11354,7 +11543,7 @@ function bindEvents(): void {
         showToast(bi("请先在工作台选中一个 Muse 账号", "Select a Muse account first"), true);
         return;
       }
-      const promptText = buildLocalBridgeSystemPrompt(currentLb(), resolveLang(languagePref) === "en-US");
+      const promptText = buildLocalBridgeSystemPrompt(currentLb(), resolvedUiLang() !== "zh-CN");
       void (async () => {
         await runAction(() => api.setSection("accounts"));
         const res = await api.injectTextToAccount(activeId, promptText, true);
@@ -11594,6 +11783,20 @@ function setupNativeWindowInteractions(): void {
     if (isInteractiveTarget(el)) return;
     e.preventDefault();
     void api.startWindowDrag();
+  });
+
+  // Account selection must survive sidebar re-renders. Delegating to document
+  // means a click still lands even if the card node was replaced mid-click by
+  // a background snapshot (quota/bot-state) while another account is working.
+  document.addEventListener("click", (e) => {
+    if (appLocked || modal) return;
+    const el = e.target instanceof HTMLElement ? e.target : null;
+    const card = el?.closest<HTMLElement>("[data-select-account]");
+    if (!card) return;
+    if (el?.closest("button, a, input, select, textarea, [data-stop-prop]")) return;
+    const accId = card.dataset.selectAccount;
+    if (!accId || accId === snapshot?.activeAccountId) return;
+    void runAction(() => api.selectAccount(accId));
   });
 
   document.addEventListener("dblclick", (e) => {
@@ -11868,8 +12071,30 @@ async function init(): Promise<void> {
         return;
       }
     }
-    render();
-    maybeAutoPromptUpdate(next);
+    // Coalesce background snapshot renders. While an account is working,
+    // quota/bot-state snapshots can arrive in bursts; rebuilding the whole
+    // shell (plus the locale DOM pass) for each one starves input and makes
+    // account clicks feel dead. Render at most ~4x/sec, always with the
+    // latest snapshot, and never delay a switch of the active account.
+    const accountSwitched = prevActiveId !== next.activeAccountId;
+    const now = Date.now();
+    const elapsed = now - lastSnapshotRenderAt;
+    if (accountSwitched || elapsed >= 250) {
+      if (snapshotRenderTimer !== null) {
+        window.clearTimeout(snapshotRenderTimer);
+        snapshotRenderTimer = null;
+      }
+      lastSnapshotRenderAt = now;
+      render();
+      maybeAutoPromptUpdate(next);
+    } else if (snapshotRenderTimer === null) {
+      snapshotRenderTimer = window.setTimeout(() => {
+        snapshotRenderTimer = null;
+        lastSnapshotRenderAt = Date.now();
+        render();
+        if (snapshot) maybeAutoPromptUpdate(snapshot);
+      }, 250 - elapsed);
+    }
   });
   snapshot = await api.getSnapshot();
   document.documentElement.dataset.platform = snapshot.platform || "darwin";

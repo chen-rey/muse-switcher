@@ -12,6 +12,7 @@ import {
   pruneExpiredVideoCooldowns,
   formatVideoCooldownRemaining,
   detectQuotaLimitText,
+  detectWeeklyVideoLimitText,
   filterAccountsForSidebar,
   selectNextPipelineAccount,
   selectTurnSliceFromMessages,
@@ -81,8 +82,8 @@ test("video cooldown lifecycle, pruning (including NaN/array guard), and formatt
   assert.equal(isVideoCooldownActive("a3", map, now), false);
   const pruned = pruneExpiredVideoCooldowns(map, now);
   assert.deepEqual(Object.keys(pruned), ["a1"]);
-  assert.equal(formatVideoCooldownRemaining(now + 3 * 24 * 3600 * 1000 + 2 * 3600 * 1000, false, now), "3天2h");
-  assert.equal(formatVideoCooldownRemaining(now + 5 * 3600 * 1000, true, now), "5h");
+  assert.equal(formatVideoCooldownRemaining(now + 3 * 24 * 3600 * 1000 + 2 * 3600 * 1000, "zh-CN", now), "3天2h");
+  assert.equal(formatVideoCooldownRemaining(now + 5 * 3600 * 1000, "en-US", now), "5h");
 });
 
 test("selectNextPipelineAccount skips busy, tried, logged-out, depleted, cooldown, and respects empty Set vs null", () => {
@@ -268,6 +269,15 @@ test("computeNextAdaptiveCooldown escalates 1h -> 6h -> 24h and resets after 24h
   const reset = computeNextAdaptiveCooldown(s3, "auto_quota_limit", afterExpiry + 40 * 3600_000);
   assert.equal(reset.strikes, 1);
   assert.equal(detectQuotaLimitText("额度恢复后自动生成"), true);
+  assert.equal(detectWeeklyVideoLimitText("You have reached your weekly video generation limit"), true);
+  assert.equal(detectWeeklyVideoLimitText("每週影片生成上限已達，請 7 天後重試"), true);
+  assert.equal(detectWeeklyVideoLimitText("주간 동영상 생성 한도에 도달했습니다"), true);
+  assert.equal(detectWeeklyVideoLimitText("本周额度已用完"), true);
+  assert.equal(detectQuotaLimitText("过去 7 天视频生成已达上限"), true);
+  assert.equal(detectWeeklyVideoLimitText("rate limit exceeded, try again in 5 minutes"), false);
+  const weekly = computeNextAdaptiveCooldown(undefined, "auto_quota_limit", t0, "本周视频生成额度已达上限");
+  assert.equal(weekly.reason, "weekly_video_limit");
+  assert.equal(weekly.untilMs - t0, DEFAULT_VIDEO_COOLDOWN_MS);
 });
 
 test("shouldAcceptGallerySnapshot isolates threads on the same account and preserves existing media", () => {

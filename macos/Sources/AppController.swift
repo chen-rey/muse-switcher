@@ -1047,8 +1047,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
     center.requestAuthorization(options: [.alert, .sound]) { _, _ in }
   }
 
-  private func postDesktopNotification(title: String, body: String, accountId: String) {
-    guard store.settings.desktopNotifications,
+  private func postDesktopNotification(title: String, body: String, accountId: String, force: Bool = false) {
+    guard (force || store.settings.desktopNotifications),
           Bundle.main.bundleURL.pathExtension == "app",
           Bundle.main.bundleIdentifier != nil else { return }
     let content = UNMutableNotificationContent()
@@ -2541,6 +2541,18 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
     case "freeBackgroundMemory":
       let freed = reclaimIdleBackgroundViews(forceAll: true)
       return ["freed": freed, "warmCount": warmPool.count]
+
+    case "sendTestNotification":
+      guard Bundle.main.bundleURL.pathExtension == "app", Bundle.main.bundleIdentifier != nil else {
+        return ["ok": false, "error": "仅在 .app 安装包运行时支持 macOS 系统通知"]
+      }
+      postDesktopNotification(
+        title: "Muse Switcher 测试通知",
+        body: "系统桌面通知已正常工作，后台任务完成或等待授权时会在这里提醒你。",
+        accountId: activeAccountId ?? "test",
+        force: true
+      )
+      return ["ok": true]
 
     case "scanScheduledTasks":
       var results: [[String: Any]] = []
@@ -4573,9 +4585,20 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
           }
         }
         var round1Replies: [(String, String)] = []
+        var coldIdx = 0
+        let staggeredJobs: [(member: EligibleMember, msgId: String, autoCh: String?, delayMs: UInt64)] = jobs.map { job in
+          let isColdMuse = job.member.key.kind == "muse" && (self.warmPool[job.member.key.id]?.ready != true)
+          let delayMs: UInt64 = isColdMuse ? UInt64(min(coldIdx * 450, 4500)) : 0
+          if isColdMuse { coldIdx += 1 }
+          return (job.member, job.msgId, job.autoCh, delayMs)
+        }
         await withTaskGroup(of: (String, String)?.self) { tg in
-          for job in jobs {
+          for job in staggeredJobs {
             tg.addTask { @MainActor in
+              if job.delayMs > 0 {
+                try? await Task.sleep(nanoseconds: job.delayMs * 1_000_000)
+                if self.isGroupRunCancelled(groupId, expectedGen: runGen) { return nil }
+              }
               if let res = await self.runMemberTurnWithFailover(groupId: groupId, member: job.member, msgId: job.msgId, rawContent: promptText, stageInstr: nil, hopDepth: 0, autoCh: job.autoCh, attachments: attachments, expectedGen: runGen) {
                 return (res.member.alias, res.reply)
               }
@@ -4731,8 +4754,12 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
       retainGroupMember(wj.member.key.keyId)
     }
     layoutWebViews()
+    let cmdMedia = await captureRelayAttachments(from: planRes.member)
+    let workerAttachments: [GroupChatAttachment] = Array((attachments + cmdMedia).prefix(2))
     var workerResults: [(String, String)] = []
-    await withTaskGroup(of: (String, String)?.self) { tg in
+    var synthAttachments: [GroupChatAttachment] = []
+    var workerColdIdx = 0
+    await withTaskGroup(of: (String, String, [GroupChatAttachment])?.self) { tg in
       for wj in workerJobs {
         let wRole = rolesMap[wj.member.key.keyId] ?? ""
         let execInstr = buildCommanderStageInstruction(
@@ -4743,15 +4770,28 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
           workerAlias: wj.member.alias,
           workerRole: wRole
         )
+        let isColdMuse = wj.member.key.kind == "muse" && (self.warmPool[wj.member.key.id]?.ready != true)
+        let staggerMs: UInt64 = isColdMuse ? UInt64(min(workerColdIdx * 450, 4500)) : 0
+        if isColdMuse { workerColdIdx += 1 }
         tg.addTask { @MainActor in
-          if let res = await self.runMemberTurnWithFailover(groupId: groupId, member: wj.member, msgId: wj.msgId, rawContent: rawContent, stageInstr: execInstr, hopDepth: 0, autoCh: wj.autoCh, attachments: attachments, expectedGen: expectedGen) {
-            return (res.member.alias, res.reply)
+          if staggerMs > 0 {
+            try? await Task.sleep(nanoseconds: staggerMs * 1_000_000)
+            if self.isGroupRunCancelled(groupId, expectedGen: expectedGen) { return nil }
+          }
+          if let res = await self.runMemberTurnWithFailover(groupId: groupId, member: wj.member, msgId: wj.msgId, rawContent: rawContent, stageInstr: execInstr, hopDepth: 0, autoCh: wj.autoCh, attachments: workerAttachments, expectedGen: expectedGen) {
+            let genMedia = await self.captureRelayAttachments(from: res.member)
+            return (res.member.alias, res.reply, genMedia)
           }
           return nil
         }
       }
       for await item in tg {
-        if let item { workerResults.append(item) }
+        if let item {
+          workerResults.append((item.0, item.1))
+          for att in item.2 where synthAttachments.count < 2 {
+            synthAttachments.append(att)
+          }
+        }
       }
     }
     for wj in workerJobs where wj.member.key.kind == "muse" {
@@ -4778,7 +4818,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
       planText: planRes.reply,
       workerResults: workerResults
     )
-    if let synthRes = await runMemberTurnWithFailover(groupId: groupId, member: planRes.member, msgId: synthMsgId, rawContent: rawContent, stageInstr: synthInstr, hopDepth: 0, autoCh: commanderJob.autoCh, attachments: [], expectedGen: expectedGen) {
+    if let synthRes = await runMemberTurnWithFailover(groupId: groupId, member: planRes.member, msgId: synthMsgId, rawContent: rawContent, stageInstr: synthInstr, hopDepth: 0, autoCh: commanderJob.autoCh, attachments: synthAttachments, expectedGen: expectedGen) {
       allReplies.append((synthRes.member.alias, synthRes.reply))
     }
     return allReplies
@@ -4870,15 +4910,42 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
     return collected
   }
 
+  private func captureRelayAttachments(from member: EligibleMember) async -> [GroupChatAttachment] {
+    guard member.key.kind == "muse", let wv = warmPool[member.key.id]?.webView else { return [] }
+    guard let raw = (try? await wv.evaluateJavaScript(MuseScripts.extractLatestAssistantImagesDataUrlsJs)) as? String,
+          let data = raw.data(using: .utf8),
+          let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+          (obj["ok"] as? Bool) == true,
+          let list = obj["images"] as? [[String: Any]] else {
+      return []
+    }
+    var out: [GroupChatAttachment] = []
+    for item in list.prefix(2) {
+      guard let dataUrl = item["dataUrl"] as? String, dataUrl.hasPrefix("data:image/") else { continue }
+      let name = (item["name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+      let mime = (item["mimeType"] as? String) ?? "image/jpeg"
+      let sz = item["size"] as? Int
+      out.append(GroupChatAttachment(
+        name: (name?.isEmpty == false) ? name! : "relay-output-\(out.count + 1).jpg",
+        mimeType: mime,
+        dataUrl: dataUrl,
+        sizeBytes: sz
+      ))
+    }
+    return out
+  }
+
   private func runA2aChain(groupId: String, member: EligibleMember, msgId: String, rawContent: String, hopDepth: Int, visited: [MemberKey], autoCh: String?, attachments: [GroupChatAttachment], expectedGen: Int) async {
     guard !isGroupRunCancelled(groupId, expectedGen: expectedGen),
-          let res = await runMemberTurnWithFailover(groupId: groupId, member: member, msgId: msgId, rawContent: rawContent, stageInstr: nil, hopDepth: hopDepth, autoCh: autoCh, attachments: hopDepth == 0 ? attachments : [], expectedGen: expectedGen),
+          let res = await runMemberTurnWithFailover(groupId: groupId, member: member, msgId: msgId, rawContent: rawContent, stageInstr: nil, hopDepth: hopDepth, autoCh: autoCh, attachments: attachments, expectedGen: expectedGen),
           !isGroupRunCancelled(groupId, expectedGen: expectedGen),
           let gIdx = store.groupChats.firstIndex(where: { $0.id == groupId }),
           hopDepth < store.groupChats[gIdx].maxRelayHops else { return }
     let eligible = eligibleMembers(for: store.groupChats[gIdx])
     let parsed = parseAtMentions(res.reply, eligible: eligible)
     let nextKeys = parsed.keys.filter { !visited.contains($0) }.prefix(2)
+    guard !nextKeys.isEmpty else { return }
+    let relayedMedia = await captureRelayAttachments(from: res.member)
     for nk in nextKeys {
       guard !isGroupRunCancelled(groupId, expectedGen: expectedGen) else { return }
       guard let curIdx = store.groupChats.firstIndex(where: { $0.id == groupId }) else { return }
@@ -4887,11 +4954,13 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
       store.groupChats[curIdx].messages.append(GroupChatMessage(
         id: nextMsgId, role: "assistant", sender: nextM.key, senderName: nextM.alias,
         content: "", createdAtMs: nowMs(), status: "queued", targets: [], error: nil,
-        stageLabel: "A2A 接力 #\(hopDepth + 1)", hopDepth: hopDepth + 1, autoRoutedChannel: nil
+        stageLabel: relayedMedia.isEmpty ? "Relay A2A #\(hopDepth + 1)" : "Relay Media A2A #\(hopDepth + 1)",
+        hopDepth: hopDepth + 1, autoRoutedChannel: nil
       ))
       persistAndEmit()
-      let handoff = "前序成员「\(res.member.alias)」向你接力：\n---\n\(res.reply.prefix(3200))\n---\n原始问题：\(rawContent)"
-      await runA2aChain(groupId: groupId, member: nextM, msgId: nextMsgId, rawContent: handoff, hopDepth: hopDepth + 1, visited: visited + [nk], autoCh: nil, attachments: [], expectedGen: expectedGen)
+      let mediaNote = relayedMedia.isEmpty ? "" : "\n[\(relayedMedia.count) gambar hasil anggota sebelumnya terlampir otomatis]"
+      let handoff = "Anggota sebelumnya \"\(res.member.alias)\" me-relay ke kamu:\(mediaNote)\n---\n\(res.reply.prefix(3200))\n---\nPertanyaan awal: \(rawContent)"
+      await runA2aChain(groupId: groupId, member: nextM, msgId: nextMsgId, rawContent: handoff, hopDepth: hopDepth + 1, visited: visited + [nk], autoCh: nil, attachments: relayedMedia, expectedGen: expectedGen)
     }
   }
 
@@ -5063,6 +5132,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
         .first(where: { $0.member == member.key })
         .flatMap { GroupThreadHelper.normalizeGroupThreadUrl($0.threadUrl, patterns: adapter.threadUrlPatterns) }
       var expectedNewThread = false
+      let isMuseTarget = GroupThreadHelper.isMuseHost(host)
+      var sideChatConfirmed = !isMuseTarget
+      var sideChatFailReason = ""
       let probeJs = MuseScripts.buildGroupThreadProbeJs(adapter: adapter)
 
       if let existingBound = boundThreadUrl {
@@ -5073,8 +5145,12 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
           jsLocationHref: probe["url"] as? String,
           anchored: true,
           patterns: adapter.threadUrlPatterns
-        ) ?? wvUrlStr
-        if GroupThreadHelper.boundThreadUrlMismatch(currentUrl: curUrl, boundThreadUrl: existingBound) {
+        ) ?? GroupThreadHelper.probeThreadUrl(probe: probe, patterns: adapter.threadUrlPatterns)
+          ?? (probe["url"] as? String)
+          ?? wvUrlStr
+        if !GroupThreadHelper.boundThreadUrlMismatch(currentUrl: curUrl, boundThreadUrl: existingBound) {
+          sideChatConfirmed = true
+        } else {
           let retJs = MuseScripts.buildGroupReturnToThreadJs(boundThreadUrl: existingBound)
           var arrived = false
           for _ in 0..<2 {
@@ -5087,7 +5163,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
               jsLocationHref: p2["url"] as? String,
               anchored: true,
               patterns: adapter.threadUrlPatterns
-            ) ?? ""
+            ) ?? GroupThreadHelper.probeThreadUrl(probe: p2, patterns: adapter.threadUrlPatterns)
+              ?? (p2["url"] as? String)
+              ?? ""
             if !GroupThreadHelper.boundThreadUrlMismatch(currentUrl: u2, boundThreadUrl: existingBound) {
               arrived = true
               break
@@ -5100,45 +5178,103 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
               if isCancelled() { return nil }
               try? await Task.sleep(nanoseconds: 350_000_000)
             }
+            if isCancelled() { return nil }
+            try? await Task.sleep(nanoseconds: 400_000_000)
+            let pFinal = (await evalJsonObj(probeJs)) ?? [:]
+            let uFinal = GroupThreadHelper.captureThreadUrl(
+              wvUrl: entry.webView.url?.absoluteString ?? "",
+              jsLocationHref: pFinal["url"] as? String,
+              anchored: true,
+              patterns: adapter.threadUrlPatterns
+            ) ?? GroupThreadHelper.probeThreadUrl(probe: pFinal, patterns: adapter.threadUrlPatterns)
+              ?? (pFinal["url"] as? String)
+              ?? ""
+            if !GroupThreadHelper.boundThreadUrlMismatch(currentUrl: uFinal, boundThreadUrl: existingBound) {
+              arrived = true
+            }
+          }
+          if arrived {
+            sideChatConfirmed = true
+          } else {
+            sideChatFailReason = "Tidak bisa kembali ke side-chat khusus yang terikat — pengiriman diblokir agar chat utama tidak tercemar"
           }
         }
-      } else if GroupThreadHelper.isMuseHost(host) {
-        let probe = (await evalJsonObj(probeJs)) ?? [:]
-        if let adopted = GroupThreadHelper.canAdoptCurrentEmptyThread(probe: probe, patterns: adapter.threadUrlPatterns) {
-          boundThreadUrl = adopted
-          saveThreadBinding(adopted)
-        } else {
-          let beforeFormal = GroupThreadHelper.probeThreadUrl(probe: probe, patterns: adapter.threadUrlPatterns)
-          let newClickJs = MuseScripts.buildGroupNewThreadClickJs(adapter: adapter)
-          var clickRes = (await evalJsonObj(newClickJs)) ?? [:]
-          if (clickRes["clicked"] as? Bool) != true {
-            _ = await evalJsonObj(MuseScripts.relayOpenSideChatsJs)
-            try? await Task.sleep(nanoseconds: 450_000_000)
-            clickRes = (await evalJsonObj(newClickJs)) ?? [:]
+      } else if isMuseTarget {
+        // Wait for React SPA hydration during concurrent cold starts before locating side-chat controls.
+        var probe: [String: Any] = [:]
+        for _ in 0..<20 {
+          if isCancelled() { return nil }
+          probe = (await evalJsonObj(probeJs)) ?? [:]
+          if (probe["loggedOut"] as? Bool) == true {
+            sideChatFailReason = "Sesi login akun ini sudah kedaluwarsa — login ulang di Workspace"
+            break
           }
-          if (clickRes["clicked"] as? Bool) == true {
-            expectedNewThread = true
-            for _ in 0..<8 {
+          if (probe["hasComposer"] as? Bool) == true {
+            break
+          }
+          try? await Task.sleep(nanoseconds: 500_000_000)
+        }
+        if isCancelled() { return nil }
+        if sideChatFailReason.isEmpty {
+          if let adopted = GroupThreadHelper.canAdoptCurrentEmptyThread(probe: probe, patterns: adapter.threadUrlPatterns) {
+            boundThreadUrl = adopted
+            saveThreadBinding(adopted)
+            sideChatConfirmed = true
+          } else {
+            let beforeFormal = GroupThreadHelper.probeThreadUrl(probe: probe, patterns: adapter.threadUrlPatterns)
+            let newClickJs = MuseScripts.buildGroupNewThreadClickJs(adapter: adapter)
+            for attempt in 0..<4 {
               if isCancelled() { return nil }
-              try? await Task.sleep(nanoseconds: 350_000_000)
-              let p2 = (await evalJsonObj(probeJs)) ?? [:]
-              let afterFormal = GroupThreadHelper.probeThreadUrl(probe: p2, patterns: adapter.threadUrlPatterns)
-              let hasComp = (p2["hasComposer"] as? Bool) ?? false
-              if let newU = afterFormal, newU != beforeFormal {
-                boundThreadUrl = newU
-                saveThreadBinding(newU)
-                break
+              if attempt > 0 {
+                _ = await evalJsonObj(MuseScripts.relayOpenSideChatsJs)
+                try? await Task.sleep(nanoseconds: 650_000_000)
               }
-              let curPath = (p2["pathname"] as? String) ?? ""
-              if hasComp && curPath.contains("/new") {
-                break
+              var clickRes = (await evalJsonObj(newClickJs)) ?? [:]
+              if (clickRes["clicked"] as? Bool) != true {
+                _ = await evalJsonObj(MuseScripts.relayOpenSideChatsJs)
+                try? await Task.sleep(nanoseconds: 550_000_000)
+                clickRes = (await evalJsonObj(newClickJs)) ?? [:]
               }
+              if (clickRes["clicked"] as? Bool) == true {
+                expectedNewThread = true
+                for _ in 0..<10 {
+                  if isCancelled() { return nil }
+                  try? await Task.sleep(nanoseconds: 350_000_000)
+                  let p2 = (await evalJsonObj(probeJs)) ?? [:]
+                  let afterFormal = GroupThreadHelper.probeThreadUrl(probe: p2, patterns: adapter.threadUrlPatterns)
+                  let hasComp = (p2["hasComposer"] as? Bool) ?? false
+                  if let newU = afterFormal, newU != beforeFormal {
+                    boundThreadUrl = newU
+                    saveThreadBinding(newU)
+                    sideChatConfirmed = true
+                    break
+                  }
+                  let curPath = ((p2["pathname"] as? String) ?? "").lowercased()
+                  if hasComp && (curPath.contains("/new") || curPath.contains("/draft")) {
+                    sideChatConfirmed = true
+                    break
+                  }
+                }
+              }
+              if sideChatConfirmed { break }
+              try? await Task.sleep(nanoseconds: 700_000_000)
+            }
+            if !sideChatConfirmed {
+              sideChatFailReason = "Pembuatan side-chat khusus belum terkonfirmasi (halaman mungkin belum termuat saat cold-start bersamaan) — pengiriman diblokir agar chat utama tidak tercemar; hangatkan dulu atau coba lagi"
             }
           }
         }
       }
 
       if isCancelled() { return nil }
+      if isMuseTarget && !sideChatConfirmed {
+        let errText = sideChatFailReason.isEmpty
+          ? "Verifikasi isolasi side-chat khusus gagal — pengiriman diblokir agar chat utama tidak tercemar"
+          : sideChatFailReason
+        let failStatus = errText.contains("Sesi login akun ini sudah kedaluwarsa") ? "needs_auth" : "error"
+        updateMsg(groupId: groupId, msgId: msgId, status: failStatus, error: .some(errText), persist: true, expectedMsgGen: expectedMsgGen)
+        return nil
+      }
       let jobId = "job_\(UUID().uuidString.prefix(8))"
       let sendJs = MuseScripts.buildGroupSendJs(adapter: adapter, jobId: jobId, promptText: prompts.combinedWebPrompt, attachments: attachments)
 
@@ -5172,6 +5308,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
       var boundLockedOrSampled = false
       var mismatchSinceMs: Int64? = nil
       var returnAttempts = 0
+      var lastReturnAttemptMs: Int64 = 0
       var navigateRecoveryDone = false
       var sendRetries = 0
       var sendingStallReconcileDone = false
@@ -5277,8 +5414,11 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
             hasCandidate: !lastRealText.isEmpty
           )
           if action == "return", let bu = boundThreadUrl {
-            returnAttempts += 1
-            _ = await evalJsonObj(MuseScripts.buildGroupReturnToThreadJs(boundThreadUrl: bu))
+            if nowTs - lastReturnAttemptMs >= 5_000 {
+              returnAttempts += 1
+              lastReturnAttemptMs = nowTs
+              _ = await evalJsonObj(MuseScripts.buildGroupReturnToThreadJs(boundThreadUrl: bu))
+            }
           } else if action == "navigate_recover", let bu = boundThreadUrl, let targetUrl = URL(string: bu) {
             navigateRecoveryDone = true
             entry.ready = false
@@ -7277,10 +7417,14 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
       let requestedId = ((arguments["accountId"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
       let targetId = requestedId.isEmpty ? (activeAccountId ?? "") : requestedId
       let triggerDownload = (arguments["triggerDownload"] as? Bool) ?? true
+      let preferOriginal = (arguments["preferOriginal"] as? Bool) ?? true
+      let waitSeconds = max(1, min(30, (arguments["waitSeconds"] as? Int) ?? (arguments["waitSeconds"] as? NSNumber)?.intValue ?? 12))
       let maxItems = max(1, min(8, (arguments["maxItems"] as? Int) ?? (arguments["maxItems"] as? NSNumber)?.intValue ?? 4))
       guard !targetId.isEmpty, let entry = warmPool[targetId] else {
         return ["ok": false, "error": "Account container is not warm"]
       }
+      let beforeDownloadIds = Set(downloadItems.map { $0.id })
+      let startedAtMs = nowMs()
       let raw = (try? await entry.webView.evaluateJavaScript(MuseScripts.relayReadChatJs)) as? String ?? "{}"
       let obj = (try? JSONSerialization.jsonObject(with: Data(raw.utf8)) as? [String: Any]) ?? [:]
       let msgs = (obj["messages"] as? [[String: Any]]) ?? []
@@ -7310,8 +7454,53 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
           }
         }
       }
+      var nativeTriggeredCount = 0
+      var nativeActions: [[String: Any]] = []
+      var detectedCardCount = 0
+      if triggerDownload && preferOriginal {
+        for cardIdx in 0..<maxItems {
+          let openRaw = (try? await entry.webView.evaluateJavaScript(
+            MuseScripts.buildMcpMediaCardActionJs(cardIndex: cardIdx, phase: "open_or_direct")
+          )) as? String ?? "{}"
+          let openObj = (try? JSONSerialization.jsonObject(with: Data(openRaw.utf8)) as? [String: Any]) ?? [:]
+          if let tc = openObj["totalCards"] as? Int { detectedCardCount = tc }
+          guard (openObj["hasCard"] as? Bool) == true else { break }
+          let kind = (openObj["kind"] as? String) ?? "image"
+          if let vSrc = openObj["videoSrc"] as? String, !vSrc.isEmpty, Self.isSafeMediaDownloadUrl(vSrc) {
+            if !videos.contains(where: { (($0["url"] as? String) ?? ($0["src"] as? String)) == vSrc }) && videos.count < maxItems {
+              videos.append(["url": vSrc, "kind": "video"])
+            }
+            if !candidateUrls.contains(vSrc) { candidateUrls.append(vSrc) }
+          }
+          if let iSrc = openObj["imageSrc"] as? String, !iSrc.isEmpty, Self.isSafeMediaDownloadUrl(iSrc) {
+            if !images.contains(iSrc) && images.count < maxItems { images.append(iSrc) }
+            if !candidateUrls.contains(iSrc) { candidateUrls.append(iSrc) }
+          }
+          if (openObj["directClicked"] as? Bool) == true {
+            nativeTriggeredCount += 1
+            nativeActions.append(["cardIndex": cardIdx, "kind": kind, "method": "direct_save_button"])
+            try? await Task.sleep(nanoseconds: 250_000_000)
+          } else if (openObj["menuOpened"] as? Bool) == true {
+            try? await Task.sleep(nanoseconds: 320_000_000)
+            let saveRaw = (try? await entry.webView.evaluateJavaScript(
+              MuseScripts.buildMcpMediaCardActionJs(cardIndex: cardIdx, phase: "click_menu_save")
+            )) as? String ?? "{}"
+            let saveObj = (try? JSONSerialization.jsonObject(with: Data(saveRaw.utf8)) as? [String: Any]) ?? [:]
+            if (saveObj["clicked"] as? Bool) == true {
+              nativeTriggeredCount += 1
+              nativeActions.append([
+                "cardIndex": cardIdx,
+                "kind": kind,
+                "method": "more_options_save",
+                "label": (saveObj["label"] as? String) ?? ""
+              ])
+              try? await Task.sleep(nanoseconds: 250_000_000)
+            }
+          }
+        }
+      }
       var triggeredUrls: [String] = []
-      if triggerDownload {
+      if triggerDownload && nativeTriggeredCount == 0 {
         for (idx, mediaUrl) in candidateUrls.prefix(maxItems).enumerated() {
           let ext = Self.inferMediaExtension(mediaUrl)
           let urlJson = String(data: (try? JSONSerialization.data(withJSONObject: [mediaUrl])) ?? Data("[\"\"]".utf8), encoding: .utf8) ?? "[\"\"]"
@@ -7341,12 +7530,59 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
           }
         }
       }
+      let expectedDownloads = nativeTriggeredCount + triggeredUrls.count
+      var savedFiles: [[String: Any]] = []
+      if triggerDownload && expectedDownloads > 0 {
+        let deadlineMs = nowMs() + Int64(waitSeconds * 1000)
+        let noStartCutoffMs = nowMs() + 3500
+        var lastCount = 0
+        var lastArrivalMs = nowMs()
+        while nowMs() < deadlineMs {
+          try? await Task.sleep(nanoseconds: 350_000_000)
+          let fresh = downloadItems.filter { !beforeDownloadIds.contains($0.id) }
+          if fresh.count > lastCount {
+            lastCount = fresh.count
+            lastArrivalMs = nowMs()
+          }
+          let anyDownloading = fresh.contains(where: { $0.status == "downloading" })
+          if fresh.count >= expectedDownloads && !anyDownloading {
+            try? await Task.sleep(nanoseconds: 250_000_000)
+            break
+          }
+          if !fresh.isEmpty && !anyDownloading && (nowMs() - lastArrivalMs) >= 2200 {
+            break
+          }
+          if fresh.isEmpty && nowMs() >= noStartCutoffMs {
+            break
+          }
+        }
+        _ = startedAtMs
+        let finalFresh = downloadItems.filter { !beforeDownloadIds.contains($0.id) }
+        savedFiles = finalFresh.map { item in
+          [
+            "id": item.id,
+            "fileName": item.filename,
+            "savedPath": item.path,
+            "receivedBytes": item.receivedBytes,
+            "totalBytes": item.totalBytes,
+            "status": item.status
+          ]
+        }
+      }
+      let mode = !triggerDownload
+        ? "inspect_only"
+        : (nativeTriggeredCount > 0 ? "native_save_menu" : "direct_url_fallback")
       return [
         "ok": true,
         "accountId": targetId,
+        "mode": mode,
+        "detectedCardCount": detectedCardCount,
+        "nativeTriggeredCount": nativeTriggeredCount,
+        "nativeActions": nativeActions,
+        "savedFiles": savedFiles,
         "images": images,
         "videos": videos,
-        "triggeredCount": triggeredUrls.count,
+        "triggeredCount": nativeTriggeredCount + triggeredUrls.count,
         "downloadedUrls": triggeredUrls
       ]
 

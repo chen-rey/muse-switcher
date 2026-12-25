@@ -13,9 +13,12 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  macos-and-frontend:
-    name: Frontend & macOS Build
-    runs-on: macos-latest
+  # Frontend checks do not need macOS; run them on Linux so a macOS
+  # runner-capacity shortage cannot block the PR gate.
+  frontend:
+    name: Frontend Checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -32,6 +35,27 @@ jobs:
           npm run audit:gate
           npm run typecheck
           npm test
+
+  # Regression check only. macOS arm64 hosted runners can fail to be
+  # acquired at all under capacity constraints (run 51132025954), which
+  # previously failed the whole PR check even though Windows passed.
+  macos-build:
+    name: macOS Build (regression, non-blocking)
+    runs-on: macos-latest
+    timeout-minutes: 30
+    continue-on-error: true
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
 
       - name: Build macOS app bundle (regression check)
         run: npm run build:app
@@ -88,3 +112,10 @@ jobs:
             $mb = [math]::Round($exe.Length / 1MB, 2)
             Write-Host "Built NSIS installer: $($exe.Name) ($mb MB)"
           }
+
+      - name: Upload Windows NSIS installer artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: muse-switcher-windows-nsis-pr
+          path: windows/src-tauri/target/release/bundle/nsis/*-setup.exe
+          if-no-files-found: error

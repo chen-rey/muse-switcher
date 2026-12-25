@@ -407,6 +407,95 @@ html, body, #app {
   font-family: var(--mono);
 }
 
+.version-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 99px;
+  border: 1px solid var(--border);
+  background: var(--panel-subtle);
+  color: var(--text-sub);
+  font-size: 11px;
+  font-weight: 600;
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 150ms var(--ease-out), color 150ms var(--ease-out), border-color 150ms var(--ease-out), transform 130ms var(--ease-out);
+}
+
+.version-pill:hover {
+  background: var(--primary-soft);
+  border-color: var(--primary-soft-border);
+  color: var(--primary);
+}
+
+.version-pill:active {
+  transform: scale(0.96);
+}
+
+.update-star-card {
+  margin-top: 8px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  /* Fork chen-rey: calm neutral card instead of upstream yellow gradient. */
+  border: 1px solid var(--border);
+  background: var(--panel-subtle);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+[data-theme="dark"] .update-star-card {
+  border-color: var(--border);
+  background: var(--panel-subtle);
+}
+
+.update-star-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  flex: 1 1 240px;
+  min-width: 0;
+}
+
+.update-star-copy strong {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  color: var(--text-main);
+}
+
+.update-star-copy span {
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--text-sub);
+}
+
+.update-star-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.btn.update-star-btn {
+  background: #b45309;
+  color: #ffffff;
+  border-color: transparent;
+  font-weight: 650;
+}
+
+.btn.update-star-btn:hover:not(:disabled) {
+  background: #92400e;
+  color: #ffffff;
+  border-color: transparent;
+}
+
 .update-pill {
   display: inline-flex;
   align-items: center;
@@ -5003,5 +5092,62 @@ code {
   .ui-acc-chev,
   .ui-acc-body {
     transition: none !important;
+  }
+}
+
+/* ===== Fork chen-rey: calm premium UI pass (antislop) =====
+   Warm ivory / charcoal, one desaturated slate accent, softer shadows,
+   consistent radius, no bright sticker colors, no stiff grids. */
+:root {
+  --primary: #475569;
+  --primary-hover: #334155;
+  --primary-grad: linear-gradient(135deg, #475569 0%, #64748b 100%);
+  --primary-soft: rgba(71, 85, 105, 0.09);
+  --primary-soft-border: rgba(71, 85, 105, 0.22);
+  --card-active-border: rgba(71, 85, 105, 0.42);
+  --deck-active-shadow: 0 1px 2px rgba(20, 23, 31, 0.05), 0 6px 18px rgba(20, 23, 31, 0.06);
+  --card-shadow: 0 1px 2px rgba(20, 23, 31, 0.035);
+  --card-shadow-hover: 0 2px 6px rgba(20, 23, 31, 0.05), 0 10px 24px rgba(20, 23, 31, 0.05);
+  font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif;
+  letter-spacing: -0.006em;
+}
+:root[data-theme="dark"] {
+  --primary: #94a3b8;
+  --primary-hover: #cbd5e1;
+  --primary-grad: linear-gradient(135deg, #64748b 0%, #94a3b8 100%);
+  --primary-soft: rgba(148, 163, 184, 0.14);
+  --primary-soft-border: rgba(148, 163, 184, 0.3);
+  --card-active-border: rgba(148, 163, 184, 0.45);
+  --deck-active-shadow: 0 1px 2px rgba(0,0,0,0.3), 0 8px 22px rgba(0,0,0,0.28);
+}
+.acc-card, .panel-card { border-radius: 14px; }
+.btn, .input, .select, .search-input { border-radius: 10px; }
+.btn.primary { box-shadow: none; }
+:focus-visible { outline: 2px solid var(--primary-soft-border); outline-offset: 1px; }
+
+/* Issue #12: account-card actions must not steal clicks while switching.
+   Keep the whole card a stable switch target; reveal ops on hover/focus
+   (and always on the active card so they stay discoverable). */
+.acc-card .acc-ops {
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(2px);
+  transition: opacity 140ms var(--ease-out), transform 140ms var(--ease-out);
+}
+.acc-card:hover .acc-ops,
+.acc-card:focus-within .acc-ops,
+.acc-card.active .acc-ops {
+  opacity: 1;
+  pointer-events: auto;
+  transform: none;
+}
+@media (hover: none) {
+  .acc-card .acc-ops { opacity: 1; pointer-events: auto; transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
   }
 }

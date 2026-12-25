@@ -13,7 +13,7 @@ test("local-bridge builds system prompt, parses latest valid tool call, and reje
     false
   );
   assert.ok(prompt.includes("/Users/demo/work"));
-  assert.ok(prompt.includes("当前未开启"));
+  assert.ok(prompt.includes("belum diaktifkan"));
 
   const reply = [
     "我先看看目录内容：",

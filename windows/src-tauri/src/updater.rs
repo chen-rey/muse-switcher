@@ -8,8 +8,11 @@ use std::path::PathBuf;
 use std::process::Command;
 use std::time::Duration;
 
+// Fork chen-rey: updates come only from the fork's own releases, never
+// from upstream lucaisgrowing — an upstream installer would overwrite
+// the Indonesian fork. Credit for the original project stays in the UI.
 const GITHUB_RELEASE_API: &str =
-  "https://api.github.com/repos/lucaisgrowing/muse-switcher/releases/latest";
+  "https://api.github.com/repos/chen-rey/muse-switcher/releases/latest";
 
 fn normalize_proxy_entry(raw: &str) -> Option<String> {
   let trimmed = raw.trim().trim_matches('"');
@@ -94,8 +97,8 @@ fn is_trusted_updater_hop(raw: &str) -> bool {
     return false;
   }
   match u.host_str() {
-    Some("api.github.com") => u.path().starts_with("/repos/lucaisgrowing/muse-switcher/"),
-    Some("github.com") => u.path().starts_with("/lucaisgrowing/muse-switcher/releases/download/"),
+    Some("api.github.com") => u.path().starts_with("/repos/chen-rey/muse-switcher/"),
+    Some("github.com") => u.path().starts_with("/chen-rey/muse-switcher/releases/download/"),
     Some("objects.githubusercontent.com" | "release-assets.githubusercontent.com") => true,
     _ => false,
   }
@@ -259,7 +262,7 @@ fn is_trusted_release_url(raw: &str) -> bool {
     return false;
   }
   match u.host_str() {
-    Some("github.com") => u.path().starts_with("/lucaisgrowing/muse-switcher/releases/download/"),
+    Some("github.com") => u.path().starts_with("/chen-rey/muse-switcher/releases/download/"),
     Some("objects.githubusercontent.com" | "release-assets.githubusercontent.com") => true,
     _ => false,
   }
@@ -419,8 +422,21 @@ where
     return Err(last_err);
   }
   on_progress(0.99, format!("SHA-256 校验通过（{}…），正在启动安装程序…", &actual_sha256[..10]));
-  Command::new(&out_path)
-    .spawn()
-    .map_err(|e| format!("无法启动安装程序：{e}"))?;
+  // The installer must outlive this process, which exits right after
+  // launching it. Spawn it outside the kill-on-close Job Object (see
+  // `install_kill_on_close_job` in lib.rs); if breakaway is refused,
+  // fall back to a plain spawn so the update still launches.
+  #[cfg(windows)]
+  let spawned = {
+    use std::os::windows::process::CommandExt;
+    const CREATE_BREAKAWAY_FROM_JOB: u32 = 0x0100_0000;
+    Command::new(&out_path)
+      .creation_flags(CREATE_BREAKAWAY_FROM_JOB)
+      .spawn()
+      .or_else(|_| Command::new(&out_path).spawn())
+  };
+  #[cfg(not(windows))]
+  let spawned = Command::new(&out_path).spawn();
+  spawned.map_err(|e| format!("无法启动安装程序：{e}"))?;
   Ok(out_path)
 }

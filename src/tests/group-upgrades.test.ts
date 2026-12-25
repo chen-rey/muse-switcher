@@ -222,7 +222,7 @@ test("filterGroupMessagesByQuery, exportGroupChatToMarkdown, and buildCompactHis
   assert.ok(!mdRedacted.includes("user@example.com"));
 
   const summary = buildCompactHistorySummary(msgs, 500);
-  assert.ok(summary.includes("历史轮次压缩摘要"));
+  assert.ok(summary.includes("Ringkasan kompresi ronde sebelumnya"));
   assert.ok(summary.includes("Q1: 帮我设计视频分镜"));
   assert.ok(summary.includes("Muse-1"));
   assert.ok(summary.length <= 500);

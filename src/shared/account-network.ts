@@ -2,45 +2,47 @@ export interface TimezonePreset {
   value: string;
   labelZh: string;
   labelEn: string;
+  labelId: string;
 }
 
 export interface LocalProxyPreset {
   url: string;
   labelZh: string;
   labelEn: string;
+  labelId: string;
 }
 
 export const COMMON_TIMEZONE_PRESETS: readonly TimezonePreset[] = [
-  { value: "", labelZh: "跟随系统时区（默认）", labelEn: "Follow System Time Zone (Default)" },
-  { value: "America/Los_Angeles", labelZh: "美国西部 · 洛杉矶 (UTC-8/-7)", labelEn: "US West · Los Angeles (UTC-8/-7)" },
-  { value: "America/New_York", labelZh: "美国东部 · 纽约 (UTC-5/-4)", labelEn: "US East · New York (UTC-5/-4)" },
-  { value: "America/Chicago", labelZh: "美国中部 · 芝加哥 (UTC-6/-5)", labelEn: "US Central · Chicago (UTC-6/-5)" },
-  { value: "America/Toronto", labelZh: "加拿大 · 多伦多 (UTC-5/-4)", labelEn: "Canada · Toronto (UTC-5/-4)" },
-  { value: "Europe/London", labelZh: "英国 · 伦敦 (UTC+0/+1)", labelEn: "UK · London (UTC+0/+1)" },
-  { value: "Europe/Berlin", labelZh: "德国 · 柏林 (UTC+1/+2)", labelEn: "Germany · Berlin (UTC+1/+2)" },
-  { value: "Europe/Paris", labelZh: "法国 · 巴黎 (UTC+1/+2)", labelEn: "France · Paris (UTC+1/+2)" },
-  { value: "Europe/Amsterdam", labelZh: "荷兰 · 阿姆斯特丹 (UTC+1/+2)", labelEn: "Netherlands · Amsterdam (UTC+1/+2)" },
-  { value: "Asia/Singapore", labelZh: "新加坡 (UTC+8)", labelEn: "Singapore (UTC+8)" },
-  { value: "Asia/Tokyo", labelZh: "日本 · 东京 (UTC+9)", labelEn: "Japan · Tokyo (UTC+9)" },
-  { value: "Asia/Seoul", labelZh: "韩国 · 首尔 (UTC+9)", labelEn: "Korea · Seoul (UTC+9)" },
-  { value: "Asia/Hong_Kong", labelZh: "中国香港 (UTC+8)", labelEn: "Hong Kong (UTC+8)" },
-  { value: "Asia/Taipei", labelZh: "中国台北 (UTC+8)", labelEn: "Taipei (UTC+8)" },
-  { value: "Asia/Shanghai", labelZh: "中国上海 (UTC+8)", labelEn: "Shanghai (UTC+8)" },
-  { value: "Asia/Ho_Chi_Minh", labelZh: "越南 · 胡志明市 (UTC+7)", labelEn: "Vietnam · Ho Chi Minh (UTC+7)" },
-  { value: "Asia/Bangkok", labelZh: "泰国 · 曼谷 (UTC+7)", labelEn: "Thailand · Bangkok (UTC+7)" },
-  { value: "Asia/Kolkata", labelZh: "印度 · 新德里 (UTC+5:30)", labelEn: "India · Kolkata (UTC+5:30)" },
-  { value: "Australia/Sydney", labelZh: "澳大利亚 · 悉尼 (UTC+10/+11)", labelEn: "Australia · Sydney (UTC+10/+11)" },
-  { value: "America/Sao_Paulo", labelZh: "巴西 · 圣保罗 (UTC-3)", labelEn: "Brazil · Sao Paulo (UTC-3)" },
-  { value: "UTC", labelZh: "协调世界时 (UTC)", labelEn: "UTC (UTC+0)" },
+  { value: "", labelZh: "跟随系统时区（默认）", labelEn: "Follow System Time Zone (Default)", labelId: "Ikuti Zona Waktu Sistem (Default)" },
+  { value: "America/Los_Angeles", labelZh: "美国西部 · 洛杉矶 (UTC-8/-7)", labelEn: "US West · Los Angeles (UTC-8/-7)", labelId: "AS Barat · Los Angeles (UTC-8/-7)" },
+  { value: "America/New_York", labelZh: "美国东部 · 纽约 (UTC-5/-4)", labelEn: "US East · New York (UTC-5/-4)", labelId: "AS Timur · New York (UTC-5/-4)" },
+  { value: "America/Chicago", labelZh: "美国中部 · 芝加哥 (UTC-6/-5)", labelEn: "US Central · Chicago (UTC-6/-5)", labelId: "AS Tengah · Chicago (UTC-6/-5)" },
+  { value: "America/Toronto", labelZh: "加拿大 · 多伦多 (UTC-5/-4)", labelEn: "Canada · Toronto (UTC-5/-4)", labelId: "Kanada · Toronto (UTC-5/-4)" },
+  { value: "Europe/London", labelZh: "英国 · 伦敦 (UTC+0/+1)", labelEn: "UK · London (UTC+0/+1)", labelId: "Inggris · London (UTC+0/+1)" },
+  { value: "Europe/Berlin", labelZh: "德国 · 柏林 (UTC+1/+2)", labelEn: "Germany · Berlin (UTC+1/+2)", labelId: "Jerman · Berlin (UTC+1/+2)" },
+  { value: "Europe/Paris", labelZh: "法国 · 巴黎 (UTC+1/+2)", labelEn: "France · Paris (UTC+1/+2)", labelId: "Prancis · Paris (UTC+1/+2)" },
+  { value: "Europe/Amsterdam", labelZh: "荷兰 · 阿姆斯特丹 (UTC+1/+2)", labelEn: "Netherlands · Amsterdam (UTC+1/+2)", labelId: "Belanda · Amsterdam (UTC+1/+2)" },
+  { value: "Asia/Singapore", labelZh: "新加坡 (UTC+8)", labelEn: "Singapore (UTC+8)", labelId: "Singapore (UTC+8)" },
+  { value: "Asia/Tokyo", labelZh: "日本 · 东京 (UTC+9)", labelEn: "Japan · Tokyo (UTC+9)", labelId: "Jepang · Tokyo (UTC+9)" },
+  { value: "Asia/Seoul", labelZh: "韩国 · 首尔 (UTC+9)", labelEn: "Korea · Seoul (UTC+9)", labelId: "Korea · Seoul (UTC+9)" },
+  { value: "Asia/Hong_Kong", labelZh: "中国香港 (UTC+8)", labelEn: "Hong Kong (UTC+8)", labelId: "Hong Kong (UTC+8)" },
+  { value: "Asia/Taipei", labelZh: "中国台北 (UTC+8)", labelEn: "Taipei (UTC+8)", labelId: "Taipei (UTC+8)" },
+  { value: "Asia/Shanghai", labelZh: "中国上海 (UTC+8)", labelEn: "Shanghai (UTC+8)", labelId: "Shanghai (UTC+8)" },
+  { value: "Asia/Ho_Chi_Minh", labelZh: "越南 · 胡志明市 (UTC+7)", labelEn: "Vietnam · Ho Chi Minh (UTC+7)", labelId: "Vietnam · Ho Chi Minh (UTC+7)" },
+  { value: "Asia/Bangkok", labelZh: "泰国 · 曼谷 (UTC+7)", labelEn: "Thailand · Bangkok (UTC+7)", labelId: "Thailand · Bangkok (UTC+7)" },
+  { value: "Asia/Kolkata", labelZh: "印度 · 新德里 (UTC+5:30)", labelEn: "India · Kolkata (UTC+5:30)", labelId: "India · Kolkata (UTC+5:30)" },
+  { value: "Australia/Sydney", labelZh: "澳大利亚 · 悉尼 (UTC+10/+11)", labelEn: "Australia · Sydney (UTC+10/+11)", labelId: "Australia · Sydney (UTC+10/+11)" },
+  { value: "America/Sao_Paulo", labelZh: "巴西 · 圣保罗 (UTC-3)", labelEn: "Brazil · Sao Paulo (UTC-3)", labelId: "Brasil · Sao Paulo (UTC-3)" },
+  { value: "UTC", labelZh: "协调世界时 (UTC)", labelEn: "UTC (UTC+0)", labelId: "UTC (UTC+0)" },
 ];
 
 export const LOCAL_PROXY_PRESETS: readonly LocalProxyPreset[] = [
-  { url: "http://127.0.0.1:7890", labelZh: "本机 Clash / Mihomo (HTTP :7890)", labelEn: "Local Clash / Mihomo (HTTP :7890)" },
-  { url: "socks5://127.0.0.1:7890", labelZh: "本机 Clash / Mihomo (SOCKS5 :7890)", labelEn: "Local Clash / Mihomo (SOCKS5 :7890)" },
-  { url: "socks5://127.0.0.1:10808", labelZh: "本机 v2rayN (SOCKS5 :10808)", labelEn: "Local v2rayN (SOCKS5 :10808)" },
-  { url: "http://127.0.0.1:10809", labelZh: "本机 v2rayN (HTTP :10809)", labelEn: "Local v2rayN (HTTP :10809)" },
-  { url: "http://127.0.0.1:6152", labelZh: "本机 Surge (HTTP :6152)", labelEn: "Local Surge (HTTP :6152)" },
-  { url: "socks5://127.0.0.1:1080", labelZh: "本机通用 SOCKS5 (:1080)", labelEn: "Local Generic SOCKS5 (:1080)" },
+  { url: "http://127.0.0.1:7890", labelZh: "本机 Clash / Mihomo (HTTP :7890)", labelEn: "Local Clash / Mihomo (HTTP :7890)", labelId: "Lokal Clash / Mihomo (HTTP :7890)" },
+  { url: "socks5://127.0.0.1:7890", labelZh: "本机 Clash / Mihomo (SOCKS5 :7890)", labelEn: "Local Clash / Mihomo (SOCKS5 :7890)", labelId: "Lokal Clash / Mihomo (SOCKS5 :7890)" },
+  { url: "socks5://127.0.0.1:10808", labelZh: "本机 v2rayN (SOCKS5 :10808)", labelEn: "Local v2rayN (SOCKS5 :10808)", labelId: "Lokal v2rayN (SOCKS5 :10808)" },
+  { url: "http://127.0.0.1:10809", labelZh: "本机 v2rayN (HTTP :10809)", labelEn: "Local v2rayN (HTTP :10809)", labelId: "Lokal v2rayN (HTTP :10809)" },
+  { url: "http://127.0.0.1:6152", labelZh: "本机 Surge (HTTP :6152)", labelEn: "Local Surge (HTTP :6152)", labelId: "Lokal Surge (HTTP :6152)" },
+  { url: "socks5://127.0.0.1:1080", labelZh: "本机通用 SOCKS5 (:1080)", labelEn: "Local Generic SOCKS5 (:1080)", labelId: "Lokal Generic SOCKS5 (:1080)" },
 ];
 
 function isValidPort(raw: string): boolean {

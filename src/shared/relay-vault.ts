@@ -133,7 +133,7 @@ export function buildAccountVaultDocuments(params: {
   const slug = sanitizeVaultSlug(account.alias, account.id);
 
   const soulBody = (soulMd || "").trim() ||
-    `# Soul · ${account.alias}\n\n- 账号别名：${account.alias}\n- 备注：${account.note || "无"}\n- 角色定位：通用 AI 协作助手（可在 Muse Switcher 共享接力库中自定义人设与长期记忆）\n`;
+    `# Soul · ${account.alias}\n\n- Alias akun: ${account.alias}\n- Catatan: ${account.note || "tidak ada"}\n- Peran: asisten kolaborasi AI umum (persona dan memori jangka panjang bisa disesuaikan di vault relay bersama Muse Switcher)\n`;
 
   const enabledSkills = skills.filter((s) => s.enabled);
   const skillsLines = [
@@ -182,7 +182,7 @@ export function buildAccountVaultDocuments(params: {
     `# Tasks & Conversation Snapshot · ${account.alias}`,
     `> Account ID: ${account.id} · Updated: ${iso}${typeof quotaPct === "number" ? ` · Remaining Quota: ${quotaPct}%` : ""}`,
     "",
-    (recentConversationMd || "").trim() || "_暂无最近会话摘录（打开该账号页面后再次备份可自动抓取最新对话进度）。_",
+    (recentConversationMd || "").trim() || "_Belum ada cuplikan chat terakhir (buka halaman akun itu lalu backup lagi untuk mengambil progres chat terbaru otomatis)._",
     "",
   ];
 
@@ -202,23 +202,23 @@ export function buildPeerSharePrompt(params: {
 }): string {
   const { sourceAlias, rule, docs } = params;
   const sections: string[] = [
-    `【跨账号共享记忆同步 · 来源：${sourceAlias}】`,
-    "请先吸收以下来自协作账号的最新共享档案，再结合当前会话继续执行任务：",
+    `[Sinkronisasi memori bersama antar-akun · sumber: ${sourceAlias}]`,
+    "Serap dulu arsip bersama terbaru dari akun kolaborator berikut, lalu lanjutkan tugas dengan konteks chat saat ini:",
     "",
   ];
   if (rule.includeSoul && docs.soulMd?.trim()) {
-    sections.push("## 1. 共享人设与记忆 (soul.md)", docs.soulMd.trim().slice(0, 2800), "");
+    sections.push("## 1. Persona & memori bersama (soul.md)", docs.soulMd.trim().slice(0, 2800), "");
   }
   if (rule.includeSkills && docs.skillsMd?.trim()) {
-    sections.push("## 2. 共享技能清单 (skills.md)", docs.skillsMd.trim().slice(0, 2800), "");
+    sections.push("## 2. Daftar skill bersama (skills.md)", docs.skillsMd.trim().slice(0, 2800), "");
   }
   if (rule.includeAgents && docs.agentsMd?.trim()) {
-    sections.push("## 3. 共享 Agent 与指令 (agents.md)", docs.agentsMd.trim().slice(0, 1800), "");
+    sections.push("## 3. Agent & instruksi bersama (agents.md)", docs.agentsMd.trim().slice(0, 1800), "");
   }
   if (rule.includeTasks && docs.tasksMd?.trim()) {
-    sections.push("## 4. 最新任务进度 (tasks.md)", docs.tasksMd.trim().slice(0, 4000), "");
+    sections.push("## 4. Progres tugas terbaru (tasks.md)", docs.tasksMd.trim().slice(0, 4000), "");
   }
-  sections.push("请简短确认你已接收到以上共享上下文，并准备接手或协同推进下一步工作。");
+  sections.push("Konfirmasi singkat bahwa kamu sudah menerima konteks bersama di atas dan siap mengambil alih / melanjutkan langkah berikutnya.");
   return sections.join("\n");
 }
 
@@ -246,21 +246,21 @@ export function buildEmergencyHandoffMarkdown(params: {
     `reason: ${params.reason.replace(/[\r\n]+/g, " ")}`,
     "---",
     "",
-    `# 紧急任务接力包 · 来自「${params.sourceAccountAlias}」`,
+    `# Paket relay tugas darurat · dari "${params.sourceAccountAlias}"`,
     "",
-    `> 触发原因：${params.reason}`,
+    `> Alasan pemicu: ${params.reason}`,
     "",
-    "## 账号人设与原则 (soul.md)",
-    (params.soulMd || "").trim().slice(0, 2400) || "_未配置自定义 soul.md_",
+    "## Persona & prinsip akun (soul.md)",
+    (params.soulMd || "").trim().slice(0, 2400) || "_soul.md kustom belum dikonfigurasi_",
     "",
-    "## 关联技能 (skills)",
-    (params.skillsSummary || "").trim().slice(0, 2000) || "_无附加技能_",
+    "## Skill terkait (skills)",
+    (params.skillsSummary || "").trim().slice(0, 2000) || "_Tidak ada skill tambahan_",
     "",
-    "## 当前任务上下文与未完成进度",
-    (params.conversationContext || "").trim().slice(0, 6000) || "_未抓取到正文，请根据提示继续执行_",
+    "## Konteks tugas saat ini & progres belum selesai",
+    (params.conversationContext || "").trim().slice(0, 6000) || "_Isi utama tidak tertangkap; lanjutkan berdasarkan prompt_",
     "",
     "---",
-    "请作为接棒账号立即无缝承接上述未完成任务，从断点处继续推进并直接输出下一步进展。",
+    "Sebagai akun penerus, ambil alih tugas belum selesai di atas tanpa jeda, lanjutkan dari titik putusnya, dan langsung keluarkan progres langkah berikutnya.",
     "",
   ].join("\n");
 }
@@ -294,7 +294,7 @@ export function parseEmergencyTaskMarkdown(
     id: meta.taskId || fileName.replace(/\.md$/i, ""),
     fileName,
     sourceAccountId: meta.sourceAccountId || "",
-    sourceAccountAlias: meta.sourceAccountAlias || "外部投递",
+    sourceAccountAlias: meta.sourceAccountAlias || "Kiriman eksternal",
     targetAccountId: meta.targetAccountId || null,
     title: heading,
     createdAtMs: Number(meta.createdAtMs) || Date.now(),

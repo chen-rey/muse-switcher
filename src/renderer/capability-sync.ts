@@ -1,8 +1,7 @@
-import type { SharedCapabilityItem } from "../shared/types";
-import type { ResolvedLang } from "./i18n";
+import type { ResolvedLang, SharedCapabilityItem } from "../shared/types";
 
 export function buildAuditCapabilitiesPrompt(lang: ResolvedLang): string {
-  if (lang === "en-US") {
+  if (lang === "en-US" || lang === "ko-KR") {
     return [
       "Please list all custom Skills (SKILL.md workflows) and custom MCP servers / Connectors currently configured in your account environment.",
       "Exclude built-in platform defaults, and NEVER output any API keys, tokens, cookies, passwords, or secrets.",
@@ -29,28 +28,28 @@ export function buildAuditCapabilitiesPrompt(lang: ResolvedLang): string {
     ].join("\n");
   }
   return [
-    "请盘点你当前账号环境下已安装或配置的全部自定义 Skill（技能文档）以及自定义 MCP / Connector 服务。",
-    "不要包含官方默认能力，也绝不要输出任何 API Key、Token、Cookie、密码等敏感凭证。",
-    "请严格仅用一个 ```json 代码块输出 JSON 数组：",
+    "Daftarkan semua Skill kustom (dokumen skill) dan layanan MCP / Connector kustom yang terpasang/terkonfigurasi di lingkungan akunmu saat ini.",
+    "Jangan sertakan kemampuan bawaan resmi, dan jangan pernah keluarkan API key, token, cookie, password, atau kredensial sensitif apa pun.",
+    "Keluarkan HANYA satu blok kode ```json berisi array JSON:",
     "```json",
     "[",
     "  {",
     '    "kind": "skill",',
-    '    "name": "技能名称",',
-    '    "description": "一句话用途说明",',
-    '    "content": "完整的 SKILL.md 或核心步骤指令"',
+    '    "name": "Nama skill",',
+    '    "description": "Kegunaan satu kalimat",',
+    '    "content": "SKILL.md lengkap atau instruksi langkah inti"',
     "  },",
     "  {",
     '    "kind": "mcp",',
-    '    "name": "MCP / Connector 名称",',
-    '    "description": "一句话用途说明",',
-    '    "mcpUrl": "远程服务填 https://...，本地工具留空",',
+    '    "name": "Nama MCP / Connector",',
+    '    "description": "Kegunaan satu kalimat",',
+    '    "mcpUrl": "Layanan remote isi https://..., tool lokal kosongkan",',
     '    "mcpTransport": "streamable-http | sse | stdio",',
-    '    "mcpCommand": "本地 stdio 工具的安装或启动命令（远程留空）"',
+    '    "mcpCommand": "Perintah install/jalankan tool stdio lokal (remote kosongkan)"',
     "  }",
     "]",
     "```",
-    "若当前没有自定义 Skill 或 MCP，直接输出 `[]`。",
+    "Bila saat ini tidak ada Skill kustom atau MCP, langsung keluarkan `[]`.",
   ].join("\n");
 }
 
@@ -132,7 +131,7 @@ export function buildBatchImportCapabilitiesPrompt(
       .join("\n");
   });
 
-  if (lang === "en-US") {
+  if (lang === "en-US" || lang === "ko-KR") {
     return [
       "Please install or register the following custom Skills and MCP/Connector tools in your environment so this account has the same capabilities. Confirm once each item is set up (skip any already installed):",
       "",
@@ -140,7 +139,7 @@ export function buildBatchImportCapabilitiesPrompt(
     ].join("\n");
   }
   return [
-    "请在当前账号环境中依次安装或配置以下自定义 Skill 与 MCP/Connector 能力，使本账号具备相同工作流（已存在的跳过即可），完成后给我一个简短清单确认：",
+    "Pasang/konfigurasikan satu-satu kemampuan Skill kustom dan MCP/Connector berikut di lingkungan akun ini agar akun ini punya workflow yang sama (yang sudah ada lewati saja); sesudah selesai beri saya konfirmasi daftar singkat:",
     "",
     blocks.join("\n\n"),
   ].join("\n");
@@ -149,8 +148,8 @@ export function buildBatchImportCapabilitiesPrompt(
 export function wrapGroupMemoryIsolationPrompt(content: string, lang: ResolvedLang): string {
   const clean = content.trim();
   if (!clean) return clean;
-  if (lang === "en-US") {
+  if (lang === "en-US" || lang === "ko-KR") {
     return `[Memory Isolation Notice: This is an independent multi-account collaboration session. Do NOT write facts, tasks, or preferences from this discussion into your long-term main chat memory.]\n\n${clean}`;
   }
-  return `【记忆隔离声明：本次为独立多账号群聊协作讨论，请勿将本轮讨论中的设定、任务或偏好写入你的长期主聊天记忆。】\n\n${clean}`;
+  return `[Pernyataan isolasi memori: ini diskusi kolaborasi grup multi-akun yang independen; jangan tulis pengaturan, tugas, atau preferensi dari diskusi ronde ini ke memori chat utama jangka panjangmu.]\n\n${clean}`;
 }

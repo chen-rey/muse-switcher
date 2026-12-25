@@ -948,19 +948,19 @@ enum MuseScripts {
           });
         }
 
-        // Auto-approve watcher (v2.2: audited MutationObserver + React PointerEvent click + strict modal safety + Muse Network privacy guard)
-        const ACCOUNT_SAFETY_RE = /注销|退出登录|退出账户|确认退出|支付|付款|购买|订阅|充值|转账|更改邮箱|停用|封禁|删除账号|永久删除|额度恢复后自动生成|logout|log out|sign out|payment|purchase|billing|checkout|subscribe|charge|transfer|deactivate|delete\s+account|auto[- ]?generate\s+when|schedule\s+when\s+quota/i;
-        const NETWORK_PRIVACY_RE = /muse\s*network|connect\s+(?:your\s+)?muse\s+with|accept\s+(?:network\s+)?invite|share\s+(?:with|to)\s+(?:friends?|contacts?|others?|family|colleagues?)|send\s+(?:your\s+)?(?:calendar|schedule|personal|private)\s+(?:info|data|details)|external\s+contact|网络邀请|好友邀请|对外共享|对外发送|外部联系人|共享给.{0,12}(?:好友|联系人|同事|家人|对方)|发送给.{0,12}(?:好友|联系人|同事|家人|对方)/i;
-        const DESTRUCTIVE_BTN_RE = /删除|移除|清空|清除|重置|销毁|格式化|注销|退出|支付|付款|购买|断开|撤销|delete|remove|clear|reset|destroy|drop|erase|wipe|format|logout|sign out|pay|purchase|disconnect|revoke/i;
-        const MODAL_DESTRUCTIVE_RE = /删除|移除|清空|清除|重置|断开|撤销|销毁|格式化|delete|remove|clear\s+(?:all|chat|history|data)|reset|disconnect|revoke|destroy|erase|wipe/i;
-        const DESTRUCTIVE_CMD_RE = /\brm\s+-[a-z]*r[a-z]*f|\bdrop\s+(?:table|database)\b|\btruncate\s+table\b|\bmkfs\b|\bformat\s+[a-z]:|清空全部|永久删除|删除所有|重置密码|修改密码/i;
-        const PROMPT_RE = /授权|审批|权限|批准|请求允许|请求执行|需要你的允许|需要您的允许|需要确认|等待确认|待确认|待批准|是否(?:允许|批准|授权|同意|运行|执行)|要允许|允许\s*muse|允许.{0,24}(?:打开|连接|访问|执行|运行|读取|写入|调用|发送|创建|修改|使用)|直接连接|始终允许|总是允许|全部允许|运行命令|执行命令|调用工具|你的助手想要|助手想要|访问网站|打开网站|访问该网站|允许访问|浏览网页|approve|approval|authorize|permission|(?:muse|assistant|agent)\s+(?:wants|would like)\s+to|needs approval|waiting for (?:your )?(?:approval|confirmation)|confirm\s+(?:tool|command|action|execution|permission|access)|allow\s+muse|allow\s+.{0,32}\bto\b|direct\s+connection|always\s+allow|access\s+(?:this\s+)?(?:website|site|url|page)|visit\s+(?:this\s+)?(?:website|site|url)|run\s+(?:command|tool|script)|execute\s+(?:command|tool)|tool\s+(?:call|permission|approval)|grant\s+access/i;
-        const SINGLE_APPROVE_BTN_RE = /^(?:允许(?!.*(?:始终|总是|全部|一律))[^，。！？]{0,14}|本次允许|仅允许一次|允许一次|允许访问|允许本次访问|允许此网站|允许运行|允许执行|批准(?!.*(?:始终|总是|全部))[^，。！？]{0,12}|同意(?:并继续)?|确认授权|确认允许|继续执行|运行|执行|接受|allow(?!\s+always)(?:\s+(?:once|this\s+time|access|this\s+site|command|tool))?|approve(?:\s+once)?|authorize|grant|accept(?:\s+once)?|run(?:\s+(?:once|command|tool))?)$/i;
-        const ALWAYS_APPROVE_BTN_RE = /^(?:(?:总是|始终|永久|一直|全部|一律)(?:允许|批准|同意|接受)[^，。！？]{0,14}|(?:允许|批准)[^，。！？]{0,8}(?:始终|总是|全部)[^，。！？]{0,10}|always\s+(?:allow|approve|permit|trust|run|accept)(?:\s+[\w\s'-]{1,24})?|(?:allow|approve)\s+(?:always|all)(?:\s+[\w\s'-]{1,24})?)$/i;
-        const APPROVE_BTN_RE = /^(?:(?:允许|本次允许|仅允许一次|允许一次|允许访问|允许此网站|允许运行|允许执行|始终允许|总是允许|全部允许|永久允许|一直允许|一律允许|批准|始终批准|确认|接受|运行|执行)[^，。！？]{0,18}|同意(?:并继续)?|确认授权|确认允许|继续执行|(?:allow|always\s+allow|allow\s+all|approve|always\s+approve|always\s+permit|always\s+trust|always\s+run|always\s+accept|authorize|grant|accept|confirm|run)(?:\s+[\w\s'-]{1,28})?)$/i;
-        const WEAK_APPROVE_BTN_RE = /^(?:确认|运行|执行|接受|confirm|run|accept)$/i;
-        const STRONG_REJECT_BTN_RE = /^(?:(?:拒绝|不允许|不批准)[^，。！？]{0,12}|(?:deny|decline|reject|don't allow|do not allow))$/i;
-        const REJECT_BTN_RE = /^(?:(?:拒绝|不允许|不批准|跳过)[^，。！？]{0,12}|取消|暂不|以后再说|(?:deny|decline|reject|don't allow|do not allow|skip|dismiss|block)|cancel|never)$/i;
+        // Auto-approve watcher (v2.3: audited MutationObserver + React PointerEvent click + strict modal safety + Muse Network privacy guard + zh-TW parity)
+        const ACCOUNT_SAFETY_RE = /注销|註銷|退出登录|退出登入|登出|退出账户|退出帳戶|确认退出|確認登出|支付|付款|购买|購買|订阅|訂閱|充值|儲值|转账|轉帳|更改邮箱|更改信箱|停用|封禁|删除账号|刪除帳號|永久删除|永久刪除|额度恢复后自动生成|額度恢復後自動產生|logout|log out|sign out|payment|purchase|billing|checkout|subscribe|charge|transfer|deactivate|delete\s+account|auto[- ]?generate\s+when|schedule\s+when\s+quota/i;
+        const NETWORK_PRIVACY_RE = /muse\s*network|connect\s+(?:your\s+)?muse\s+with|accept\s+(?:network\s+)?invite|share\s+(?:with|to)\s+(?:friends?|contacts?|others?|family|colleagues?)|send\s+(?:your\s+)?(?:calendar|schedule|personal|private)\s+(?:info|data|details)|external\s+contact|网络邀请|網路邀請|好友邀请|好友邀請|对外共享|對外共享|对外发送|對外發送|外部联系人|外部聯絡人|共享给.{0,12}(?:好友|联系人|聯絡人|同事|家人|对方|對方)|发送给.{0,12}(?:好友|联系人|聯絡人|同事|家人|对方|對方)|傳送給.{0,12}(?:好友|聯絡人|同事|家人|對方)/i;
+        const DESTRUCTIVE_BTN_RE = /删除|刪除|移除|清空|清除|重置|重設|销毁|銷毀|格式化|注销|註銷|退出|登出|支付|付款|购买|購買|断开|中斷|斷開|撤销|撤銷|delete|remove|clear|reset|destroy|drop|erase|wipe|format|logout|sign out|pay|purchase|disconnect|revoke/i;
+        const MODAL_DESTRUCTIVE_RE = /删除|刪除|移除|清空|清除|重置|重設|断开|中斷|斷開|撤销|撤銷|销毁|銷毀|格式化|delete|remove|clear\s+(?:all|chat|history|data)|reset|disconnect|revoke|destroy|erase|wipe/i;
+        const DESTRUCTIVE_CMD_RE = /\brm\s+-[a-z]*r[a-z]*f|\bdrop\s+(?:table|database)\b|\btruncate\s+table\b|\bmkfs\b|\bformat\s+[a-z]:|清空全部|永久删除|永久刪除|删除所有|刪除所有|重置密码|重設密碼|修改密码|修改密碼/i;
+        const PROMPT_RE = /授权|授權|审批|審批|核可|权限|權限|批准|请求允许|請求允許|請求核可|请求执行|請求執行|需要你的允许|需要您的允许|需要你的允許|需要您的允許|需要你的核可|需要您的核可|需要确认|需要確認|等待确认|等待確認|等待核可|待确认|待確認|待批准|待核可|是否(?:允许|允許|批准|核可|授权|授權|同意|运行|運行|执行|執行)|要允许|要允許|要核可|允许\s*muse|允許\s*muse|核可\s*muse|(?:允许|允許|核可).{0,24}(?:打开|開啟|连接|連線|連結|访问|存取|造訪|执行|執行|运行|運行|读取|讀取|写入|寫入|调用|呼叫|发送|發送|傳送|创建|建立|修改|使用)|直接连接|直接連線|始终允许|始終允許|总是允许|總是允許|一律允許|全部允许|全部允許|运行命令|運行指令|执行命令|執行命令|執行指令|调用工具|呼叫工具|你的助手想要|你的助理想要|助手想要|助理想要|访问网站|存取網站|造訪網站|打开网站|開啟網站|访问该网站|允許存取|允许访问|浏览网页|瀏覽網頁|approve|approval|authorize|permission|(?:muse|assistant|agent)\s+(?:wants|would like)\s+to|needs approval|waiting for (?:your )?(?:approval|confirmation)|confirm\s+(?:tool|command|action|execution|permission|access)|allow\s+muse|allow\s+.{0,32}\bto\b|direct\s+connection|always\s+allow|access\s+(?:this\s+)?(?:website|site|url|page)|visit\s+(?:this\s+)?(?:website|site|url)|run\s+(?:command|tool|script)|execute\s+(?:command|tool)|tool\s+(?:call|permission|approval)|grant\s+access/i;
+        const SINGLE_APPROVE_BTN_RE = /^(?:(?:允许|允許)(?!.*(?:始终|始終|总是|總是|全部|一律))[^，。！？]{0,14}|本次(?:允许|允許|核可)|仅允许一次|僅允許一次|(?:允许|允許)一次|(?:允许|允許)(?:访问|存取|造訪)|允许本次访问|允許本次存取|(?:允许|允許)此网站|(?:允许|允許)此網站|(?:允许|允許)(?:运行|運行|执行|執行)|(?:批准|核可)(?!.*(?:始终|始終|总是|總是|全部|一律))[^，。！？]{0,12}|同意(?:并继续|並繼續)?|(?:确认|確認)(?:授权|授權|允许|允許|核可)|(?:继续|繼續)(?:执行|執行)|运行|運行|执行|執行|接受|allow(?!\s+always)(?:\s+(?:once|this\s+time|access|this\s+site|command|tool))?|approve(?:\s+once)?|authorize|grant|accept(?:\s+once)?|run(?:\s+(?:once|command|tool))?)$/i;
+        const ALWAYS_APPROVE_BTN_RE = /^(?:(?:总是|總是|始终|始終|永久|永遠|一直|全部|一律)(?:允许|允許|批准|核可|同意|接受)[^，。！？]{0,14}|(?:允许|允許|批准|核可)[^，。！？]{0,8}(?:始终|始終|总是|總是|全部)[^，。！？]{0,10}|always\s+(?:allow|approve|permit|trust|run|accept)(?:\s+[\w\s'-]{1,24})?|(?:allow|approve)\s+(?:always|all)(?:\s+[\w\s'-]{1,24})?)$/i;
+        const APPROVE_BTN_RE = /^(?:(?:允许|允許|本次允许|本次允許|本次核可|仅允许一次|僅允許一次|允许一次|允許一次|允许访问|允許存取|允许此网站|允許此網站|允许运行|允許運行|允许执行|允許執行|始终允许|始終允許|总是允许|總是允許|全部允许|全部允許|永久允许|永久允許|永遠允許|一直允许|一直允許|一律允许|一律允許|批准|核可|始终批准|始終核可|總是核可|确认|確認|接受|运行|運行|执行|執行)[^，。！？]{0,18}|同意(?:并继续|並繼續)?|(?:确认|確認)(?:授权|授權|允许|允許|核可)|(?:继续|繼續)(?:执行|執行)|(?:allow|always\s+allow|allow\s+all|approve|always\s+approve|always\s+permit|always\s+trust|always\s+run|always\s+accept|authorize|grant|accept|confirm|run)(?:\s+[\w\s'-]{1,28})?)$/i;
+        const WEAK_APPROVE_BTN_RE = /^(?:确认|確認|运行|運行|执行|執行|接受|confirm|run|accept)$/i;
+        const STRONG_REJECT_BTN_RE = /^(?:(?:拒绝|拒絕|不允许|不允許|不批准|不核可|不同意)[^，。！？]{0,12}|(?:deny|decline|reject|don't allow|do not allow))$/i;
+        const REJECT_BTN_RE = /^(?:(?:拒绝|拒絕|不允许|不允許|不批准|不核可|不同意|跳过|略過)[^，。！？]{0,12}|取消|暂不|暫不|以后再说|以後再說|(?:deny|decline|reject|don't allow|do not allow|skip|dismiss|block)|cancel|never)$/i;
         const getLbl = (b) => ((b.textContent || b.getAttribute('aria-label') || '') + '').replace(/\s+/g, ' ').trim();
         const isApproveLbl = (lbl) => ALWAYS_APPROVE_BTN_RE.test(lbl) || SINGLE_APPROVE_BTN_RE.test(lbl) || APPROVE_BTN_RE.test(lbl);
         const isBtnDisabled = (b) => Boolean(b.disabled) || b.getAttribute?.('aria-disabled') === 'true';
@@ -1339,7 +1339,7 @@ enum MuseScripts {
               if (cur.trim().startsWith('> ')) return false;
               let applied = false;
               try {
-                composer.focus();
+                composer.focus({ preventScroll: true });
                 const startRange = document.createRange();
                 startRange.setStart(composer, 0);
                 startRange.collapse(true);
@@ -1363,7 +1363,7 @@ enum MuseScripts {
             try { window.getSelection()?.removeAllRanges(); } catch (_) {}
             renderQuoteChip(clipped);
             const composer = findComposer();
-            if (composer) composer.focus();
+            if (composer) composer.focus({ preventScroll: true });
           };
           window.addEventListener('resize', () => {
             const chip = document.getElementById('__muse_quote_chip__');
@@ -1462,6 +1462,142 @@ enum MuseScripts {
               if (!sel || sel.isCollapsed) hideQuotePop();
             } catch (_) {}
           });
+        })();
+
+        // Reading-history scroll guard: suppresses Muse web's unsolicited scroll-to-bottom yanks while user is reading older messages
+        (() => {
+          if (window.__museScrollGuardInstalled) return;
+          window.__museScrollGuardInstalled = true;
+          let userReadingHistory = false;
+          let lockedScroller = null;
+          let lastUserScrollInputTs = 0;
+          let lastUserClickTs = 0;
+          let lastPath = location.pathname + location.search;
+
+          const isMainFeedScroller = (el) => {
+            if (!el || el.nodeType !== 1 || !el.isConnected) return false;
+            if (el === document.body || el === document.documentElement) return false;
+            if (el.closest && el.closest('nav, aside, header, footer, form, [role="dialog"], [role="menu"], [contenteditable]')) return false;
+            const ch = el.clientHeight || 0;
+            const sh = el.scrollHeight || 0;
+            if (ch < 200 || sh <= ch + 80) return false;
+            try {
+              const r = el.getBoundingClientRect();
+              if (r.width < 240) return false;
+              const st = getComputedStyle(el);
+              return /(auto|scroll|overlay)/.test(st.overflowY || st.overflow || '');
+            } catch (_) {
+              return false;
+            }
+          };
+          const distFromBottom = (el) => Math.max(0, (el.scrollHeight || 0) - (el.scrollTop || 0) - (el.clientHeight || 0));
+          const findFeedFromTarget = (node) => {
+            let cur = node && node.nodeType === 1 ? node : node?.parentElement;
+            for (let d = 0; cur && d < 18; d++, cur = cur.parentElement) {
+              if (isMainFeedScroller(cur)) return cur;
+            }
+            return null;
+          };
+          const resetIfRouteChanged = () => {
+            const curPath = location.pathname + location.search;
+            if (curPath !== lastPath) {
+              lastPath = curPath;
+              userReadingHistory = false;
+              lockedScroller = null;
+            }
+          };
+
+          document.addEventListener('wheel', (ev) => {
+            resetIfRouteChanged();
+            lastUserScrollInputTs = Date.now();
+            const sc = findFeedFromTarget(ev.target);
+            if (!sc) return;
+            if (ev.deltaY < 0) {
+              if (distFromBottom(sc) > 60) {
+                userReadingHistory = true;
+                lockedScroller = sc;
+              }
+            } else if (ev.deltaY > 0 && distFromBottom(sc) < 48) {
+              userReadingHistory = false;
+            }
+          }, { capture: true, passive: true });
+
+          document.addEventListener('touchmove', () => {
+            lastUserScrollInputTs = Date.now();
+          }, { capture: true, passive: true });
+
+          document.addEventListener('pointerdown', (ev) => {
+            lastUserScrollInputTs = Date.now();
+            lastUserClickTs = Date.now();
+            const btn = ev.target && ev.target.closest ? ev.target.closest('button, [role="button"]') : null;
+            if (btn) {
+              const lbl = ((btn.getAttribute('aria-label') || '') + ' ' + (btn.getAttribute('title') || '') + ' ' + (btn.textContent || '')).toLowerCase();
+              if (/send|submit|bottom|latest|发送|提交|回到底部|最新/.test(lbl)) {
+                userReadingHistory = false;
+              }
+            }
+          }, { capture: true, passive: true });
+
+          document.addEventListener('keydown', (ev) => {
+            const t = ev.target;
+            const inInput = Boolean(t && (t.tagName === 'TEXTAREA' || t.tagName === 'INPUT' || t.isContentEditable));
+            if (inInput && ev.key === 'Enter' && !ev.shiftKey) {
+              userReadingHistory = false;
+              return;
+            }
+            if (!inInput && (ev.key === 'PageUp' || ev.key === 'ArrowUp' || ev.key === 'Home')) {
+              lastUserScrollInputTs = Date.now();
+            }
+          }, { capture: true, passive: true });
+
+          document.addEventListener('scroll', (ev) => {
+            resetIfRouteChanged();
+            const sc = ev.target;
+            if (!isMainFeedScroller(sc)) return;
+            const d = distFromBottom(sc);
+            if (d < 48) {
+              userReadingHistory = false;
+            } else if (d > 140 && Date.now() - lastUserScrollInputTs < 450) {
+              userReadingHistory = true;
+              lockedScroller = sc;
+            }
+          }, { capture: true, passive: true });
+
+          const shouldBlockProgrammaticScroll = (targetEl, isDownward) => {
+            resetIfRouteChanged();
+            if (!userReadingHistory) return false;
+            if (Date.now() - lastUserClickTs < 240) return false;
+            if (!lockedScroller || !lockedScroller.isConnected) {
+              userReadingHistory = false;
+              lockedScroller = null;
+              return false;
+            }
+            if (distFromBottom(lockedScroller) < 60) {
+              userReadingHistory = false;
+              return false;
+            }
+            if (!isDownward) return false;
+            return targetEl === lockedScroller || lockedScroller.contains(targetEl);
+          };
+
+          const origScrollIntoView = Element.prototype.scrollIntoView;
+          if (typeof origScrollIntoView === 'function') {
+            Element.prototype.scrollIntoView = function(...args) {
+              if (shouldBlockProgrammaticScroll(this, true)) return;
+              return origScrollIntoView.apply(this, args);
+            };
+          }
+          const origScrollTo = Element.prototype.scrollTo;
+          if (typeof origScrollTo === 'function') {
+            Element.prototype.scrollTo = function(...args) {
+              let targetTop = null;
+              if (args.length >= 2 && typeof args[1] === 'number') targetTop = args[1];
+              else if (args[0] && typeof args[0] === 'object' && typeof args[0].top === 'number') targetTop = args[0].top;
+              const isDownward = targetTop !== null && targetTop > (this.scrollTop || 0) + 40;
+              if (shouldBlockProgrammaticScroll(this, isDownward)) return;
+              return origScrollTo.apply(this, args);
+            };
+          }
         })();
 
         // Quick /slash Skill palette inside Muse composer
@@ -2553,7 +2689,7 @@ enum MuseScripts {
         try {
           if (!preserveExistingJob && typeof MutationObserver === 'function') {
             const obs = new MutationObserver(() => { jobRec.lastDomMutAt = Date.now(); });
-            obs.observe(getSearchRoot(), { childList: true, subtree: true, characterData: true });
+            obs.observe(getSearchRoot(), { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['aria-busy', 'class', 'data-state'] });
             jobRec.observer = obs;
           }
         } catch (_) {}
@@ -2594,7 +2730,7 @@ enum MuseScripts {
           return JSON.stringify({ ok: true, status: 'already_sent', stage: 'dedupe', error: '', recovered: true });
         }
 
-        composer.focus();
+        composer.focus({ preventScroll: true });
         let attachedImagesCount = 0;
         if (!skipInject && Array.isArray(attachments) && attachments.length > 0) {
           try {
@@ -2704,7 +2840,7 @@ enum MuseScripts {
         };
         const dispatchEnter = () => {
           try {
-            composer.focus();
+            composer.focus({ preventScroll: true });
             ['keydown', 'keypress', 'keyup'].forEach((evType) => {
               composer.dispatchEvent(new KeyboardEvent(evType, { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true }));
             });
@@ -2744,7 +2880,7 @@ enum MuseScripts {
             const sendBtn = findSendBtn(attempt >= 8);
             if (sendBtn && !sendBtn.disabled && sendBtn.getAttribute('aria-disabled') !== 'true') {
               submitClicked = true;
-              composer.focus();
+              composer.focus({ preventScroll: true });
               clickSendButton(sendBtn);
               setTimeout(() => {
                 try {
@@ -3165,16 +3301,7 @@ enum MuseScripts {
           diagState.candidateSourceThreadIdMasked = maskThreadId(expectedThreadId || sampledThreadId);
           const nowMs = Date.now();
           const stableMs = nowMs - (job.lastChangedAt || job.startedAt || nowMs);
-          const isAsync = Boolean(adapter.asyncAgent);
-          const mismatchDoneMs = isAsync
-            ? ((job.lastText || '').length < 80 ? 45000 : 30000)
-            : 22000;
           const diag = makeDiag(['url_mismatch'], stableMs, false);
-          if (job.lastText && stableMs >= mismatchDoneMs) {
-            if (job.observer) { try { job.observer.disconnect(); } catch (_) {} }
-            delete window.__museGroupJobs[jobId];
-            return JSON.stringify({ state: 'done', text: job.lastText, error: '', diag });
-          }
           return JSON.stringify({ state: 'streaming', text: job.lastText || '', transient: true, error: '', diag });
         }
 
@@ -3372,9 +3499,12 @@ enum MuseScripts {
           const joined = lines.join(' ');
           if (/(?:成功了|完成了|已完成|結論是|结论是|答案是|結果是|结果是|可以|不行|是|否)[。！？.!?]?$/.test(joined) && joined.length <= 40) return false;
           if (/^-?\d+(?:[.,]\d+)?(?:\s*(?:元|%|秒|分鐘|分钟|小時|小时))?[。！？.!?]?$/.test(joined)) return false;
-          return /^(?:我先|我來|我来|讓我先|让我先|先來|先来)[^。！？!?]{2,120}(?:再|然後|然后|接著|接着|之後|之后|並|并|，|,)[^。！？!?]{2,100}[。！？.!?]?$/.test(joined)
-            || /^(?:我先|我來|我来|讓我先|让我先)(?:對照|对照|查看|檢查|检查|確認|确认|分析|整理|搜尋|搜索|查詢|查询|讀取|读取|閱讀|阅读|處理|处理|核對|核对|審查|审查|研究|比較|比较)[^。！？!?]{2,140}[。！？.!?]?$/.test(joined)
-            || /^(?:Let me first|I'll first|I will first|First,? let me)\b[^.!?]{4,160}(?:then|and then|before)\b[^.!?]{2,120}[.!?]?$/i.test(joined);
+          const optAddr = '(?:(?:好的|收到|明白|了解|沒問題|没问题|好|行|OK|Okay|老闆|老板|大佬|指揮官|指挥官)[，,、:：\\s]+)?';
+          const leadRe = new RegExp('^' + optAddr + '(?:我先|我來|我来|讓我先|让我先|先來|先来|我現在先|我现在先|我會先|我会先|馬上先|马上先)[^。！？!?]{2,120}(?:再|然後|然后|接著|接着|之後|之后|並|并|，|,)[^。！？!?]{2,100}[。！？.!?…]*$');
+          const verbRe = new RegExp('^' + optAddr + '(?:我|讓我|让我)(?:現在|现在|馬上|马上)?(?:會先|会先|先|來|来|正在)(?:對照|对照|查看|檢查|检查|確認|确认|分析|整理|搜尋|搜索|查詢|查询|讀取|读取|閱讀|阅读|處理|处理|核對|核对|覆核|複核|復核|復查|复查|核查|審查|审查|研究|比較|比较|比對|比对|盤點|盘点|梳理|查證|查证|驗證|验证|翻查|排查|調閱|调阅|檢視|检视|逐條|逐条|拉取)[^。！？!?]{1,140}[。！？.!?…]*$');
+          return leadRe.test(joined)
+            || verbRe.test(joined)
+            || /^(?:(?:Sure|Got it|Understood|Okay|OK|Boss)[,:\s]+)?(?:Let me first|I'll first|I will first|First,? let me|I'm going to first|Let me check|Let me verify|Let me review)\b[^.!?]{4,160}[.!?…]*$/i.test(joined);
         };
         const stripLeadingPreamble = (txt) => {
           const s = (txt || '').trim();
@@ -3468,6 +3598,13 @@ enum MuseScripts {
           const nested = el.querySelectorAll('[data-message-author-role], [data-role], [data-testid="message-bubble"], [data-testid="message-text"], article').length;
           return nested > 1;
         };
+        const isShortUiRoleButton = (el) => {
+          const rb = el && el.closest ? el.closest('[role="button"]') : null;
+          if (!rb) return false;
+          if (rb.querySelector && rb.querySelector('p, pre, table, li, blockquote')) return false;
+          const txt = (rb.textContent || '').trim();
+          return txt.length <= 80;
+        };
         const extractCleanText = (rootNode, skipChrome) => {
           if (!rootNode) return '';
           const skipSel = skipChrome
@@ -3483,7 +3620,7 @@ enum MuseScripts {
               const v = n.nodeValue;
               if (!v || !v.trim()) continue;
               const p = n.parentElement;
-              if (!p || (skipChrome && composerBar && composerBar.contains(p)) || (p.closest && p.closest(skipSel))) continue;
+              if (!p || (skipChrome && composerBar && composerBar.contains(p)) || (p.closest && p.closest(skipSel)) || (skipChrome && isShortUiRoleButton(p))) continue;
               if (skipChrome && isOutOfColBounds(p)) continue;
               const row = p.closest ? p.closest('tr') : null;
               const cell = p.closest ? p.closest('td, th') : null;
@@ -3627,14 +3764,6 @@ enum MuseScripts {
             cur = cur.parentElement;
           }
         }
-
-        const isShortUiRoleButton = (el) => {
-          const rb = el && el.closest ? el.closest('[role="button"]') : null;
-          if (!rb) return false;
-          if (rb.querySelector && rb.querySelector('p, pre, table, li, blockquote')) return false;
-          const txt = (rb.textContent || '').trim();
-          return txt.length <= 80;
-        };
 
         const extractAfterUserTurn = (rootNode, turnBox) => {
           if (!rootNode || !turnBox) return { text: '', hasFreshDom: false };
@@ -3796,14 +3925,6 @@ enum MuseScripts {
           const nowMs2 = Date.now();
           const stableMs2 = nowMs2 - (job.lastChangedAt || job.startedAt || nowMs2);
           const diag2 = makeDiag(['url_mismatch'], stableMs2, false);
-          const mismatchDoneMs2 = adapter.asyncAgent
-            ? ((job.lastText || '').length < 80 ? 45000 : 30000)
-            : 22000;
-          if (job.lastText && stableMs2 >= mismatchDoneMs2) {
-            if (job.observer) { try { job.observer.disconnect(); } catch (_) {} }
-            delete window.__museGroupJobs[jobId];
-            return JSON.stringify({ state: 'done', text: job.lastText, error: '', diag: diag2 });
-          }
           return JSON.stringify({ state: 'streaming', text: job.lastText || '', transient: true, error: '', diag: diag2 });
         }
         // v6.2: stillUnsent must not permanently block sampling. The
@@ -3935,6 +4056,9 @@ enum MuseScripts {
         const effectiveGenerating = isGenerating || recentDomMut;
         diagState.generating = effectiveGenerating;
 
+        const composerEnabled = Boolean(activeComposer && !activeComposer.disabled && activeComposer.getAttribute('aria-disabled') !== 'true' && activeComposer.getAttribute('aria-busy') !== 'true');
+        const positiveIdle = !strongGenerating && !netGenerating && (sendBtns.length > 0 || composerEnabled);
+
         if (job.lastText) {
           const trimmedLines = job.lastText.trim().split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
           const lastLine = trimmedLines.length ? trimmedLines[trimmedLines.length - 1] : '';
@@ -3944,23 +4068,27 @@ enum MuseScripts {
           const neededStableMs = isAsyncAgent
             ? (looksIncomplete ? 15000 : (job.lastText.length < 80 ? 12000 : 6000))
             : (looksIncomplete ? 3600 : (job.lastText.length < 24 ? 1800 : 1400));
-          // v6.1 escape hatches: job.lastText is never preamble-only
-          // (cleanChrome treats preamble as transient), so a stable
-          // non-preamble candidate may finish despite weak signals, and
-          // even a possibly-false-positive strong signal cannot block
-          // forever. Short answers keep longer windows than long finals.
+          // v7.2: require positive idle evidence before weak/strong escapes on
+          // async agents so a >60s tool call after a short preamble never
+          // finalizes prematurely; keep a 180s deadlock guard for real finals.
           const weakEscapeMs = isAsyncAgent
             ? Math.max(neededStableMs, job.lastText.length < 80 ? 20000 : 15000)
             : Math.max(neededStableMs + 3000, 4200);
           const strongEscapeMs = isAsyncAgent
             ? (job.lastText.length < 80 ? 60000 : 45000)
             : 22000;
+          const deadlockEscapeMs = 180000;
           const diag = makeDiag(genSignals, stableMs, anchorConfirmed);
-          if (
+          const canFinishAsync =
+            (!effectiveGenerating && (positiveIdle || !activeComposer) && stableMs >= neededStableMs)
+            || (!strongGenerating && !netGenerating && positiveIdle && stableMs >= weakEscapeMs)
+            || (!strongGenerating && !netGenerating && stableMs >= strongEscapeMs)
+            || (stableMs >= deadlockEscapeMs && !recentDomMut && !netGenerating && job.lastText.length >= 80 && !isPreambleProgressOnly(job.lastText));
+          const canFinishSync =
             (!effectiveGenerating && stableMs >= neededStableMs)
             || (!strongGenerating && stableMs >= weakEscapeMs)
-            || stableMs >= strongEscapeMs
-          ) {
+            || stableMs >= strongEscapeMs;
+          if (isAsyncAgent ? canFinishAsync : canFinishSync) {
             cleanupJob();
             return JSON.stringify({ state: 'done', text: job.lastText, error: '', diag });
           }
@@ -4471,6 +4599,7 @@ enum MuseScripts {
         if (!rootNode || !rootNode.querySelectorAll) return imgs;
         const nodes = rootNode.tagName === 'IMG' ? [rootNode] : Array.from(rootNode.querySelectorAll('img'));
         for (const img of nodes) {
+          if (img.closest && img.closest('form, [contenteditable], [class*="composer" i], [data-testid*="attachment" i], [data-testid*="upload" i]')) continue;
           const src = img.currentSrc || img.src || '';
           if (!src || (!src.startsWith('http') && !src.startsWith('data:image/') && !src.startsWith('blob:'))) continue;
           const r = img.getBoundingClientRect();
@@ -7154,6 +7283,30 @@ enum MuseScripts {
           return cands[cands.length - 1] || null;
         };
 
+        const ATTACH_REJECT_RE = /(?:too\s+large\s+to\s+attach|file\s+(?:is\s+)?too\s+large|exceeds?\s+(?:the\s+)?(?:size\s+)?limit|附件过大|图片过大|文件过大|超出.*大小限制|檔案過大|圖片過大|파일이\s*너무\s*큽니다)/i;
+        const collectVisibleRejects = () => {
+          const out = [];
+          const nodes = document.querySelectorAll('[role="alert"], [role="status"], [class*="toast" i], [class*="error" i]');
+          for (const n of nodes) {
+            if (!n || !n.isConnected || n.getAttribute('aria-hidden') === 'true') continue;
+            const r = n.getBoundingClientRect();
+            if (r.width <= 0 || r.height <= 0) continue;
+            try {
+              const st = getComputedStyle(n);
+              if (st.display === 'none' || st.visibility === 'hidden' || parseFloat(st.opacity) <= 0.05) continue;
+            } catch (_) {}
+            const txt = (n.innerText || n.textContent || '').replace(/\s+/g, ' ').trim();
+            if (txt && txt.length <= 240 && ATTACH_REJECT_RE.test(txt)) out.push(txt);
+          }
+          return out;
+        };
+        const preExistingRejects = new Set(collectVisibleRejects());
+        const findNewAttachmentRejection = () => {
+          for (const txt of collectVisibleRejects()) {
+            if (!preExistingRejects.has(txt)) return txt;
+          }
+          return '';
+        };
         const composer = findComposer();
         const formScope = composer ? (composer.closest('form') || composer.parentElement?.parentElement || document) : document;
         const fileInput = formScope.querySelector('input[type="file"]') || document.querySelector('input[type="file"]');
@@ -7184,7 +7337,7 @@ enum MuseScripts {
         const promptText = String(cfg.prompt || '').trim();
         if (promptText && composer) {
           try {
-            composer.focus();
+            composer.focus({ preventScroll: true });
             if (composer.tagName === 'TEXTAREA' || composer.tagName === 'INPUT') {
               const proto = composer.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
               const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set;
@@ -7200,10 +7353,15 @@ enum MuseScripts {
         }
 
         let submitScheduled = false;
+        const immediateReject = findNewAttachmentRejection();
+        if (immediateReject) {
+          return JSON.stringify({ ok: false, error: 'Lampiran ditolak Muse: ' + immediateReject, attachmentRejected: true });
+        }
         if (cfg.autoSubmit === true) {
           submitScheduled = true;
           setTimeout(() => {
             try {
+              if (findNewAttachmentRejection()) return;
               const comp = findComposer();
               const scope = comp ? (comp.closest('form') || comp.parentElement?.parentElement || document) : document;
               const btns = Array.from(scope.querySelectorAll('button, [role="button"]')).filter((b) => {
@@ -7237,4 +7395,339 @@ enum MuseScripts {
     })();
     """#.replacingOccurrences(of: "__PAYLOAD__", with: jsonStr)
   }
+
+  /// Two-phase synchronous DOM helper for MCP `muse_download_media` to trigger Muse's
+  /// native "更多选项 / More options -> 保存 / Save / 下载 / Download" action on the latest
+  /// assistant turn's media cards so full-resolution original images (.webp/.png) and
+  /// original videos (.mp4) are downloaded instead of chat-list thumbnails.
+  static func buildMcpMediaCardActionJs(cardIndex: Int, phase: String) -> String {
+    let payloadObj: [String: Any] = [
+      "cardIndex": cardIndex,
+      "phase": phase
+    ]
+    let payloadData = (try? JSONSerialization.data(withJSONObject: payloadObj)) ?? Data("{}".utf8)
+    let jsonStr = String(data: payloadData, encoding: .utf8) ?? "{}"
+    return #"""
+    (() => {
+      try {
+        const cfg = __PAYLOAD__;
+        const isVis = (el, minW = 8, minH = 8) => {
+          if (!el || !el.isConnected) return false;
+          const r = el.getBoundingClientRect();
+          if (r.width < minW || r.height < minH) return false;
+          try {
+            const st = getComputedStyle(el);
+            if (st.display === 'none' || st.visibility === 'hidden' || parseFloat(st.opacity) <= 0.02) return false;
+          } catch (_) {}
+          return true;
+        };
+        const realClick = (btn) => {
+          try { btn.focus?.({ preventScroll: true }); } catch (_) {}
+          try {
+            const r = btn.getBoundingClientRect?.();
+            const cx = r && r.width > 0 ? Math.round(r.left + r.width / 2) : 1;
+            const cy = r && r.height > 0 ? Math.round(r.top + r.height / 2) : 1;
+            const base = { bubbles: true, cancelable: true, view: window, clientX: cx, clientY: cy, button: 0 };
+            if (typeof PointerEvent === 'function') {
+              btn.dispatchEvent(new PointerEvent('pointerdown', { ...base, pointerId: 1, pointerType: 'mouse', isPrimary: true, buttons: 1 }));
+            }
+            btn.dispatchEvent(new MouseEvent('mousedown', { ...base, buttons: 1 }));
+            if (typeof PointerEvent === 'function') {
+              btn.dispatchEvent(new PointerEvent('pointerup', { ...base, pointerId: 1, pointerType: 'mouse', isPrimary: true, buttons: 0 }));
+            }
+            btn.dispatchEvent(new MouseEvent('mouseup', { ...base, buttons: 0 }));
+          } catch (_) {}
+          try {
+            if (typeof btn.click === 'function') btn.click();
+            else btn.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window }));
+          } catch (_) {}
+        };
+        const btnLabel = (el) => (
+          (el.getAttribute('aria-label') || '') + ' ' +
+          (el.getAttribute('title') || '') + ' ' +
+          (el.getAttribute('data-testid') || '') + ' ' +
+          (el.innerText || el.textContent || '')
+        ).replace(/\s+/g, ' ').trim();
+
+        const SAVE_ITEM_RE = /^(?:保存|保存原图|保存原圖|保存图片|保存圖片|保存视频|保存影片|下载|下載|下载原图|下載原圖|下载视频|下載影片|저장|원본\s*저장|이미지\s*저장|동영상\s*저장|다운로드|save|save image|save video|save original|download|download original|download image|download video)$/i;
+        const SAVE_LOOSE_RE = /(?:保存|下载|下載|저장|다운로드|\bsave\b|\bdownload\b)/i;
+        const SAVE_EXCLUDE_RE = /(?:复制|複製|链接|連結|分享|删除|刪除|移除|举报|檢舉|복사|링크|공유|삭제|신고|copy|link|share|delete|remove|report)/i;
+        const MORE_BTN_RE = /(?:更多选项|更多選項|更多操作|更多|더보기|옵션|more\s*options?|more\s*actions?|options|menu)/i;
+
+        if (cfg.phase === 'click_menu_save') {
+          const isFloatingMenu = (el) => {
+            if (!isVis(el, 40, 24)) return false;
+            if (el.closest('nav, aside, header, footer')) return false;
+            const role = (el.getAttribute('role') || '').toLowerCase();
+            if (role === 'menu' || role === 'listbox') return true;
+            if (el.hasAttribute('data-radix-popper-content-wrapper') || el.hasAttribute('data-floating-ui-portal')) return true;
+            try {
+              const st = getComputedStyle(el);
+              return st.position === 'fixed' || st.position === 'absolute';
+            } catch (_) { return false; }
+          };
+          const menuContainers = Array.from(document.querySelectorAll(
+            '[role="menu"], [role="listbox"], [data-radix-popper-content-wrapper], [data-floating-ui-portal], [class*="popover" i], [class*="dropdown" i]'
+          )).filter(isFloatingMenu);
+          const menuItems = [];
+          for (const box of menuContainers) {
+            for (const item of box.querySelectorAll('[role="menuitem"], [role="option"], button, a')) {
+              if (isVis(item, 24, 16) && !item.disabled && item.getAttribute('aria-disabled') !== 'true') {
+                menuItems.push(item);
+              }
+            }
+          }
+          if (menuItems.length === 0) {
+            for (const item of document.querySelectorAll('[role="menuitem"]')) {
+              if (isVis(item, 24, 16) && !item.disabled && !item.closest('nav, aside, header, footer')) menuItems.push(item);
+            }
+          }
+          let target = menuItems.find((el) => {
+            const l = btnLabel(el);
+            return l && l.length <= 40 && SAVE_ITEM_RE.test(l) && !SAVE_EXCLUDE_RE.test(l);
+          });
+          if (!target) {
+            target = menuItems.find((el) => {
+              const l = btnLabel(el);
+              return l && l.length <= 40 && SAVE_LOOSE_RE.test(l) && !SAVE_EXCLUDE_RE.test(l);
+            });
+          }
+          if (target) {
+            const pickedLabel = btnLabel(target);
+            realClick(target);
+            return JSON.stringify({ ok: true, clicked: true, label: pickedLabel });
+          }
+          try {
+            document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }));
+          } catch (_) {}
+          return JSON.stringify({ ok: true, clicked: false, menuItemCount: menuItems.length });
+        }
+
+        const root = document.querySelector('main, [role="main"]') || document.body;
+        const USER_BUBBLE_SEL = '[data-message-author-role="user"], [data-role="user"], [data-testid*="user-message" i], [data-testid*="user_message" i], [class*="user-message" i], [class*="userMessage" i]';
+        const UPLOAD_EXCLUDE_SEL = 'nav, aside, header, footer, form, [contenteditable], [class*="composer" i], [class*="attachment" i], [data-testid*="attachment" i], [data-testid*="upload" i]';
+        const userNodes = Array.from(root.querySelectorAll(USER_BUBBLE_SEL)).filter((el) => isVis(el, 20, 12));
+        const lastUser = userNodes.length ? userNodes[userNodes.length - 1] : null;
+        const isAfterLastUser = (el) => {
+          if (!lastUser) return true;
+          if (lastUser === el || lastUser.contains(el)) return false;
+          return Boolean(lastUser.compareDocumentPosition(el) & 4);
+        };
+
+        const bestImgSrc = (img) => {
+          const srcset = (img.getAttribute('srcset') || '').trim();
+          let best = img.currentSrc || img.src || '';
+          let bestW = 0;
+          if (srcset) {
+            for (const part of srcset.split(',')) {
+              const segs = part.trim().split(/\s+/);
+              if (segs.length >= 2) {
+                const w = parseInt(segs[1], 10);
+                if (!Number.isNaN(w) && w > bestW && /^https?:\/\//i.test(segs[0])) {
+                  bestW = w;
+                  best = segs[0];
+                }
+              }
+            }
+          }
+          return best;
+        };
+
+        const rawMedia = Array.from(root.querySelectorAll('video, img')).filter((el) => {
+          if (el.closest(UPLOAD_EXCLUDE_SEL)) return false;
+          if (el.closest(USER_BUBBLE_SEL)) return false;
+          if (!isAfterLastUser(el)) return false;
+          if (!isVis(el, 100, 70)) return false;
+          if (el.tagName === 'IMG') {
+            const nw = el.naturalWidth || 0;
+            const nh = el.naturalHeight || 0;
+            const r = el.getBoundingClientRect();
+            if (Math.max(nw, r.width) < 140 || Math.max(nh, r.height) < 90) return false;
+          }
+          return true;
+        });
+
+        const cards = [];
+        const seenCards = new Set();
+        for (const m of rawMedia) {
+          let card = m.parentElement;
+          let bestCard = card || m;
+          for (let depth = 0; depth < 5 && card && card !== root && card !== document.body; depth++) {
+            const r = card.getBoundingClientRect();
+            if (r.width > 0 && r.height > 0 && r.width <= window.innerWidth * 0.92 && r.height <= window.innerHeight * 0.92) {
+              const mediaInside = rawMedia.filter((rm) => card.contains(rm));
+              if (mediaInside.length > 1) break;
+              const btns = card.querySelectorAll('button, [role="button"], a[download]');
+              if (btns.length >= 1 && btns.length <= 12) {
+                bestCard = card;
+                break;
+              }
+            }
+            card = card.parentElement;
+          }
+          if (seenCards.has(bestCard)) continue;
+          seenCards.add(bestCard);
+          const videoEl = m.tagName === 'VIDEO' ? m : bestCard.querySelector('video');
+          const imgEl = m.tagName === 'IMG' ? m : bestCard.querySelector('img');
+          const cardTxt = (bestCard.innerText || '').trim();
+          const hasDurationBadge = /\b\d{1,2}:\d{2}\b/.test(cardTxt);
+          const hasPlayHint = Boolean(videoEl) || hasDurationBadge || Boolean(bestCard.querySelector('[aria-label*="play" i], [aria-label*="播放"], [data-testid*="video" i]'));
+          const videoSrc = videoEl ? (videoEl.currentSrc || videoEl.src || (videoEl.querySelector('source')?.src || '')) : '';
+          const imageSrc = imgEl ? bestImgSrc(imgEl) : '';
+          cards.push({
+            el: bestCard,
+            kind: hasPlayHint ? 'video' : 'image',
+            videoSrc,
+            imageSrc
+          });
+        }
+
+        const idx = Number(cfg.cardIndex || 0);
+        if (idx < 0 || idx >= cards.length) {
+          return JSON.stringify({ ok: true, totalCards: cards.length, hasCard: false });
+        }
+        const targetCard = cards[idx];
+        try { targetCard.el.scrollIntoView({ block: 'center', behavior: 'instant' }); } catch (_) {}
+        try {
+          targetCard.el.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+          targetCard.el.dispatchEvent(new MouseEvent('mouseenter', { bubbles: false }));
+          if (typeof PointerEvent === 'function') {
+            targetCard.el.dispatchEvent(new PointerEvent('pointerover', { bubbles: true, pointerType: 'mouse' }));
+          }
+        } catch (_) {}
+
+        const cardBtns = Array.from(targetCard.el.querySelectorAll('button, [role="button"], a[download]')).filter((b) => !b.disabled && b.getAttribute('aria-disabled') !== 'true');
+        const directSave = cardBtns.find((b) => {
+          if (b.tagName === 'A' && b.hasAttribute('download')) return true;
+          const l = btnLabel(b);
+          return l && l.length <= 36 && SAVE_ITEM_RE.test(l) && !SAVE_EXCLUDE_RE.test(l);
+        });
+        if (directSave) {
+          realClick(directSave);
+          return JSON.stringify({
+            ok: true,
+            totalCards: cards.length,
+            hasCard: true,
+            kind: targetCard.kind,
+            directClicked: true,
+            menuOpened: false,
+            videoSrc: targetCard.videoSrc,
+            imageSrc: targetCard.imageSrc
+          });
+        }
+
+        let moreBtn = cardBtns.find((b) => MORE_BTN_RE.test(btnLabel(b)));
+        if (!moreBtn) {
+          moreBtn = cardBtns.find((b) => {
+            const circles = b.querySelectorAll('svg circle');
+            if (circles.length === 3) return true;
+            const t = (b.innerText || b.textContent || '').trim();
+            return t === '⋯' || t === '…' || t === '...' || t === '⋮';
+          });
+        }
+        if (moreBtn) {
+          realClick(moreBtn);
+          return JSON.stringify({
+            ok: true,
+            totalCards: cards.length,
+            hasCard: true,
+            kind: targetCard.kind,
+            directClicked: false,
+            menuOpened: true,
+            videoSrc: targetCard.videoSrc,
+            imageSrc: targetCard.imageSrc
+          });
+        }
+
+        return JSON.stringify({
+          ok: true,
+          totalCards: cards.length,
+          hasCard: true,
+          kind: targetCard.kind,
+          directClicked: false,
+          menuOpened: false,
+          videoSrc: targetCard.videoSrc,
+          imageSrc: targetCard.imageSrc
+        });
+      } catch (err) {
+        return JSON.stringify({ ok: false, error: String(err && (err.message || err)) });
+      }
+    })();
+    """#.replacingOccurrences(of: "__PAYLOAD__", with: jsonStr)
+  }
+
+  /// Synchronously snapshots up to 2 AI-generated images from the latest assistant turn
+  /// (strictly excluding user-uploaded reference images and composer attachments) as JPEG
+  /// data URLs so group chat relays (A2A / Commander) can automatically pass generated media
+  /// to the next member's turn.
+  static let extractLatestAssistantImagesDataUrlsJs: String = #"""
+  (() => {
+    try {
+      const isVis = (el, minW = 80, minH = 60) => {
+        if (!el || !el.isConnected) return false;
+        const r = el.getBoundingClientRect();
+        if (r.width < minW || r.height < minH) return false;
+        try {
+          const st = getComputedStyle(el);
+          if (st.display === 'none' || st.visibility === 'hidden' || parseFloat(st.opacity) <= 0.02) return false;
+        } catch (_) {}
+        return true;
+      };
+      const root = document.querySelector('main, [role="main"]') || document.body;
+      const USER_BUBBLE_SEL = '[data-message-author-role="user"], [data-role="user"], [data-testid*="user-message" i], [data-testid*="user_message" i], [class*="user-message" i], [class*="userMessage" i]';
+      const UPLOAD_EXCLUDE_SEL = 'nav, aside, header, footer, form, [contenteditable], [class*="composer" i], [class*="attachment" i], [data-testid*="attachment" i], [data-testid*="upload" i]';
+      const userNodes = Array.from(root.querySelectorAll(USER_BUBBLE_SEL)).filter((el) => isVis(el, 20, 12));
+      const lastUser = userNodes.length ? userNodes[userNodes.length - 1] : null;
+      const isAfterLastUser = (el) => {
+        if (!lastUser) return true;
+        if (lastUser === el || lastUser.contains(el)) return false;
+        return Boolean(lastUser.compareDocumentPosition(el) & 4);
+      };
+      const candidates = Array.from(root.querySelectorAll('img')).filter((img) => {
+        if (img.closest(UPLOAD_EXCLUDE_SEL)) return false;
+        if (img.closest(USER_BUBBLE_SEL)) return false;
+        if (!isAfterLastUser(img)) return false;
+        if (!isVis(img, 100, 70)) return false;
+        if (!img.complete || (img.naturalWidth || 0) < 140 || (img.naturalHeight || 0) < 90) return false;
+        return true;
+      });
+      const images = [];
+      const seen = new Set();
+      for (const img of candidates) {
+        const key = img.currentSrc || img.src || '';
+        if (!key || seen.has(key)) continue;
+        seen.add(key);
+        try {
+          const sw = img.naturalWidth || 0;
+          const sh = img.naturalHeight || 0;
+          if (!sw || !sh) continue;
+          const maxSide = 1024;
+          const scale = Math.min(1, maxSide / Math.max(sw, sh));
+          const cw = Math.max(1, Math.round(sw * scale));
+          const ch = Math.max(1, Math.round(sh * scale));
+          const c = document.createElement('canvas');
+          c.width = cw;
+          c.height = ch;
+          const ctx = c.getContext('2d');
+          if (!ctx) continue;
+          ctx.drawImage(img, 0, 0, cw, ch);
+          const dataUrl = c.toDataURL('image/jpeg', 0.84);
+          if (!dataUrl || !dataUrl.startsWith('data:image/') || dataUrl.length > 1800000) continue;
+          images.push({
+            name: `relay-output-${images.length + 1}.jpg`,
+            mimeType: 'image/jpeg',
+            dataUrl,
+            size: Math.round((dataUrl.length * 3) / 4)
+          });
+          if (images.length >= 2) break;
+        } catch (_) {
+          // Cross-origin tainted canvas: skip gracefully
+        }
+      }
+      return JSON.stringify({ ok: true, images });
+    } catch (err) {
+      return JSON.stringify({ ok: false, images: [], error: String(err && (err.message || err)) });
+    }
+  })();
+  """#
 }

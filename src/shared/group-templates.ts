@@ -8,6 +8,11 @@ export interface GroupScenarioTemplate {
   badgeEn: string;
   descZh: string;
   descEn: string;
+  nameId: string;
+  badgeId: string;
+  descId: string;
+  rolesId: string[];
+  sharedContextId: string;
   workflowMode: GroupWorkflowMode;
   roles: string[];
   sharedContext: string;
@@ -22,6 +27,10 @@ export const GROUP_SCENARIO_TEMPLATES: GroupScenarioTemplate[] = [
     badgeEn: "Commander",
     descZh: "总架构师拆解审查面，安全审计与性能专家并行排雷，最后汇总修复清单。",
     descEn: "Lead architect dispatches security & performance reviewers in parallel, then synthesizes fixes.",
+        nameId: "Tim Review Kode", badgeId: "Commander",
+    descId: "Arsitek utama membagi area review, ahli keamanan & performa jalan paralel, lalu rangkum daftar perbaikan.",
+    rolesId: ["Arsitek utama (commander: bagi dimensi review dan rangkum daftar perbaikan akhir)","Ahli audit keamanan (fokus autentikasi, injeksi, SSRF, race condition, celah kasus tepi)","Ahli performa & keandalan (fokus kebocoran memori, kompleksitas, penanganan error, kompatibilitas)"],
+    sharedContextId: "Prinsip review: hanya masalah terbukti dari kode, klasifikasi P1/P2/P3, tiap masalah lokasi persis, skenario reproduksi, dan perbaikan minimal; tanpa saran kosong.",
     workflowMode: "commander",
     roles: [
       "总架构师（指挥官：拆解评审维度并汇总最终修复清单）",
@@ -39,6 +48,10 @@ export const GROUP_SCENARIO_TEMPLATES: GroupScenarioTemplate[] = [
     badgeEn: "Debate",
     descZh: "产品负责人控盘，技术架构与增长体验正面交锋，快速收敛 MVP 优先级。",
     descEn: "PM frames goals while engineering & growth challenge scope to converge on a sharp MVP.",
+        nameId: "Debat Kebutuhan Produk", badgeId: "Debat",
+    descId: "PM mengendalikan, arsitektur teknis dan growth berhadapan, cepat kerucutkan prioritas MVP.",
+    rolesId: ["Product manager (commander: bingkai tujuan, putuskan trade-off, keluarkan roadmap MVP)","Tech lead (nilai kompleksitas teknik, biaya perawatan, batas risiko)","Ahli growth & pengalaman (fokus retensi, jalur konversi, hambatan mulai, titik sebar)"],
+    sharedContextId: "Prinsip diskusi: langsung asumsi inti, beri metrik terukur atau contoh tandingan; utamakan 20% usaha hasil 80% nilai.",
     workflowMode: "commander",
     roles: [
       "产品负责人（指挥官：框定目标、裁决取舍并输出 MVP 路线图）",
@@ -56,6 +69,10 @@ export const GROUP_SCENARIO_TEMPLATES: GroupScenarioTemplate[] = [
     badgeEn: "Research",
     descZh: "主笔拆解核心贡献，审稿人挑刺实验局限，工程师评估复现与落地价值。",
     descEn: "Lead breaks down contributions, critical reviewer probes limitations, engineer evaluates reproduction.",
+        nameId: "Bedah Paper Riset", badgeId: "Riset",
+    descId: "Penulis utama bedah kontribusi inti, reviewer kritis kuliti batas eksperimen, engineer nilai reproduksi dan nilai terapan.",
+    rolesId: ["Penulis akademik utama (commander: urai inovasi inti dan rangkum laporan bedah)","Reviewer ketat (pertanyakan baseline eksperimen, kelengkapan ablasi, signifikansi statistik, asumsi batas)","Ahli teknik algoritma (nilai biaya komputasi, jalur reproduksi, nilai migrasi bisnis nyata)"],
+    sharedContextId: "Output bedah: bedakan klaim paper dan yang benar-benar dibuktikan eksperimen; rumus dan alur kunci pakai poin terstruktur atau Mermaid.",
     workflowMode: "commander",
     roles: [
       "学术主笔（指挥官：梳理核心创新点并汇总精读报告）",
@@ -73,6 +90,10 @@ export const GROUP_SCENARIO_TEMPLATES: GroupScenarioTemplate[] = [
     badgeEn: "Content",
     descZh: "主编定切入点，技术深度文案与 X/Twitter 爆款改写并行出稿，统一润色交付。",
     descEn: "Editor picks angle, technical writer & X/Twitter growth copywriter draft in parallel, editor polishes.",
+        nameId: "Studio Konten Global", badgeId: "Konten",
+    descId: "Editor tentukan sudut, penulis teknis mendalam dan penulis viral X/Twitter draft paralel, editor poles akhir.",
+    rolesId: ["Editor konten (commander: tentukan audiens dan hook, rangkum draft akhir)","Penulis teknis mendalam (gali pembeda keras, data uji nyata, contoh perbandingan)","Penulis ulang viral X/Twitter (poles hook kalimat pertama, ritme kalimat pendek, rasa sebar dwibahasa)"],
+    sharedContextId: "Prinsip menulis: buang rasa template AI, kurangi kata sifat kosong, pakai angka konkret, pain point nyata, contoh screenshot/kode; bahasa natural dan terkendali.",
     workflowMode: "commander",
     roles: [
       "内容主编（指挥官：定调受众与钩子，汇总终稿）",
@@ -86,12 +107,14 @@ export const GROUP_SCENARIO_TEMPLATES: GroupScenarioTemplate[] = [
 
 export function applyGroupTemplateToMembers(
   template: GroupScenarioTemplate,
-  members: MemberKey[]
+  members: MemberKey[],
+  lang?: string
 ): GroupMemberRole[] {
   if (members.length === 0) return [];
+  const roles = lang === "id-ID" ? template.rolesId : template.roles;
   return members.map((member, idx) => ({
     member,
-    role: template.roles[idx] || template.roles[template.roles.length - 1] || "",
+    role: roles[idx] || roles[roles.length - 1] || "",
   }));
 }
 

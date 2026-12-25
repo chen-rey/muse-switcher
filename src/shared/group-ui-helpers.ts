@@ -403,7 +403,7 @@ export function buildCompactHistorySummary(
   const turns = groupMessagesIntoTurns(messages);
   if (turns.length === 0) return "";
 
-  const header = `【历史轮次压缩摘要 · 共 ${turns.length} 轮】`;
+  const header = `[Ringkasan kompresi ronde sebelumnya · total ${turns.length} ronde]`;
   const parts: string[] = [header];
   let budget = Math.max(400, maxChars) - header.length - 2;
 

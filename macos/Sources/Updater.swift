@@ -2,7 +2,7 @@ import AppKit
 import CryptoKit
 import Foundation
 
-private let GITHUB_LATEST_RELEASE_URL = "https://api.github.com/repos/lucaisgrowing/muse-switcher/releases/latest"
+private let GITHUB_LATEST_RELEASE_URL = "https://api.github.com/repos/chen-rey/muse-switcher/releases/latest"
 
 func cleanVersionString(_ raw: String) -> String {
   var s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -43,10 +43,10 @@ private final class TrustedMacUpdaterRedirectDelegate: NSObject, URLSessionTaskD
 private func isTrustedMacUpdaterHop(_ url: URL) -> Bool {
   guard url.scheme?.lowercased() == "https", let host = url.host?.lowercased() else { return false }
   if host == "api.github.com" {
-    return url.path.hasPrefix("/repos/lucaisgrowing/muse-switcher/")
+    return url.path.hasPrefix("/repos/chen-rey/muse-switcher/")
   }
   if host == "github.com" {
-    return url.path.hasPrefix("/lucaisgrowing/muse-switcher/releases/download/")
+    return url.path.hasPrefix("/chen-rey/muse-switcher/releases/download/")
   }
   return host == "objects.githubusercontent.com"
     || host == "release-assets.githubusercontent.com"
@@ -161,7 +161,7 @@ func fetchLatestGithubRelease(currentVersion: String) async -> UpdateState {
     let latest = cleanVersionString(tagName)
     let releaseTitle = (obj["name"] as? String) ?? tagName
     let releaseNotes = (obj["body"] as? String) ?? ""
-    let releaseUrl = (obj["html_url"] as? String) ?? "https://github.com/lucaisgrowing/muse-switcher/releases"
+    let releaseUrl = (obj["html_url"] as? String) ?? "https://github.com/chen-rey/muse-switcher/releases"
     let publishedAt = obj["published_at"] as? String
 
     var downloadUrl: String? = nil
@@ -334,7 +334,7 @@ private func parseGithubSha256Digest(_ raw: String?) -> String? {
 private func isTrustedMacReleaseUrl(_ url: URL) -> Bool {
   guard url.scheme?.lowercased() == "https", let host = url.host?.lowercased() else { return false }
   if host == "github.com" {
-    return url.path.hasPrefix("/lucaisgrowing/muse-switcher/releases/download/")
+    return url.path.hasPrefix("/chen-rey/muse-switcher/releases/download/")
   }
   return host == "objects.githubusercontent.com"
     || host == "release-assets.githubusercontent.com"
